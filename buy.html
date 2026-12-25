@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="Review a selected DSA Visuals paid plan before secure checkout.">
+  <meta name="robots" content="noindex,follow">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <meta name="theme-color" content="#13213c">
+  <link rel="canonical" href="https://neeraj5660.github.io/dsa-visuals/buy.html">
+  <title>Buy DSA Visuals</title>
+  <style>
+    :root{--navy:#13213c;--ink:#172033;--muted:#566377;--paper:#fffdf8;--line:#d4dde7;--blue:#174d82;--green:#17674f;--amber:#9a641f;--danger:#9e3f37}
+    *{box-sizing:border-box}
+    body{margin:0;background:#f6f2e9;color:var(--ink);font:500 16px/1.65 system-ui,-apple-system,"Segoe UI",sans-serif}
+    a{color:var(--blue);font-weight:850}
+    button{font:inherit}
+    .page{width:min(1040px,calc(100% - 28px));margin:26px auto}
+    header,.summary,.notice,footer{background:var(--paper);border:1px solid var(--line);border-radius:20px;box-shadow:0 14px 40px rgba(20,33,58,.07)}
+    header{padding:clamp(28px,5vw,52px);background:linear-gradient(135deg,#fffdf8,#eef5fb)}
+    .kicker{margin:0 0 8px;color:var(--blue);font-size:13px;font-weight:900;letter-spacing:.08em;text-transform:uppercase}
+    h1{margin:0;font-size:clamp(36px,6vw,60px);line-height:1.04;letter-spacing:-.035em}
+    .lead{max-width:790px;margin:14px 0 0;color:#46536a;font-size:19px}
+    .actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:20px}
+    .button{display:inline-flex;min-height:44px;align-items:center;justify-content:center;padding:9px 16px;border:1px solid #bdc9d6;border-radius:11px;background:#fff;text-decoration:none;font-weight:900;cursor:pointer}
+    .button.primary{background:var(--navy);border-color:var(--navy);color:#fff}
+    .button[disabled]{cursor:not-allowed;opacity:.58}
+    .layout{display:grid;grid-template-columns:minmax(0,1.35fr) minmax(280px,.65fr);gap:16px;margin-top:16px}
+    .summary,.notice{padding:clamp(22px,4vw,36px)}
+    h2{margin:0 0 10px;font-size:27px}
+    h3{margin:22px 0 8px;font-size:18px}
+    .plan-name{font-size:34px;font-weight:950;line-height:1.1}
+    .price{margin-top:8px;font-size:31px;font-weight:950}
+    .price small{font-size:14px;color:var(--muted)}
+    ul{padding-left:22px;color:#3d4a5d}
+    li+li{margin-top:8px}
+    .order{display:grid;gap:11px;margin:20px 0;padding:16px;border:1px solid var(--line);border-radius:14px;background:#f7f9fc}
+    .row{display:flex;justify-content:space-between;gap:16px}
+    .row strong{text-align:right}
+    .status{margin-top:14px;padding:14px 16px;border-left:5px solid var(--amber);border-radius:10px;background:#fff7e8;color:#684710}
+    .security{margin-top:14px;padding:14px 16px;border-left:5px solid var(--green);border-radius:10px;background:#eef9f4;color:#285645}
+    .error{border-left-color:var(--danger);background:#fff1ef;color:#78312c}
+    footer{margin-top:16px;padding:18px;text-align:center;color:#526075;font-size:14px}
+    @media(max-width:760px){.layout{grid-template-columns:1fr}.page{width:min(100% - 18px,1040px);margin:9px auto}}
+  </style>
+</head>
+<body>
+  <div class="page">
+    <header>
+      <p class="kicker">Purchase selection</p>
+      <h1>Buy DSA Visuals</h1>
+      <p class="lead">Review the selected subscription. This page now receives paid-plan selections correctly; secure payment processing will activate after the payment provider is configured.</p>
+      <nav class="actions" aria-label="Purchase navigation">
+        <a class="button" href="plans.html">Compare all plans</a>
+        <a class="button" href="./">Open free demo</a>
+      </nav>
+    </header>
+
+    <main class="layout">
+      <section class="summary" aria-labelledby="selectedPlanHeading">
+        <p class="kicker">Selected plan</p>
+        <div class="plan-name" id="selectedPlanHeading">Pro</div>
+        <div class="price"><span id="selectedPrice">₹299</span> <small>/ month</small></div>
+        <p id="selectedAudience">For learners who want complete explanations, Logic Explorer, saved variations, and standard exports.</p>
+
+        <h3>Included</h3>
+        <ul id="selectedFeatures"></ul>
+
+        <div class="order" aria-label="Order summary">
+          <div class="row"><span>Plan</span><strong id="orderPlan">Pro</strong></div>
+          <div class="row"><span>Billing</span><strong>Monthly</strong></div>
+          <div class="row"><span>Subtotal</span><strong id="orderPrice">₹299</strong></div>
+          <div class="row"><span>Taxes</span><strong>Calculated at checkout</strong></div>
+        </div>
+
+        <button class="button primary" id="checkoutButton" type="button">Continue to secure checkout</button>
+        <div class="status" id="checkoutStatus" role="status">Secure checkout is not active yet. The plan-selection route is working, but no payment will be collected until Razorpay or another approved provider is connected.</div>
+      </section>
+
+      <aside class="notice">
+        <h2>Payment safety</h2>
+        <p>This static page does not request or store card numbers, bank details, passwords, OTPs, or payment credentials.</p>
+        <div class="security"><strong>Correct production flow:</strong><br>Plan selection → authenticated account → server-created payment order → provider checkout → verified webhook → server-side plan activation.</div>
+        <p>Do not enter payment details anywhere on this site until the secure provider checkout opens.</p>
+        <p><a href="about.html">Read about DSA Visuals</a></p>
+      </aside>
+    </main>
+
+    <noscript>
+      <section class="notice error">
+        <h2>JavaScript is required for plan selection</h2>
+        <p>Return to <a href="plans.html">the plans page</a> to review Pro, Creator, and Classroom subscriptions. Secure payment checkout is not active yet.</p>
+      </section>
+    </noscript>
+
+    <footer><strong>DSA Visuals</strong> · Secure purchase landing page · © 2026 NG / Neeraj Gandhi · <a href="plans.html">Plans</a> · <a href="./">Demo</a></footer>
+  </div>
+
+  <script>
+    (() => {
+      'use strict';
+      const plans = {
+        pro: {
+          name: 'Pro',
+          price: '₹299',
+          audience: 'For learners who want complete explanations, Logic Explorer, saved variations, and standard exports.',
+          features: ['Unlimited arena use', 'Logic Explorer and quizzes', 'Pseudocode, replay, and live variables', 'Tests up to 100,000 values', 'Saved variations', 'Standard video downloads']
+        },
+        creator: {
+          name: 'Creator',
+          price: '₹799',
+          audience: 'For creators producing educational videos for YouTube, Shorts, Reels, presentations, and courses.',
+          features: ['Everything in Pro', 'Creator Studio', 'Custom branding and watermarks', '16:9, 9:16, and 1:1 formats', '4K and 60 FPS exports', 'Reusable export profiles']
+        },
+        classroom: {
+          name: 'Classroom',
+          price: '₹2,499',
+          audience: 'For teachers, academies, schools, and managed learning with student-seat controls.',
+          features: ['Teacher workspace', 'Up to 40 active student seats', 'Server-enforced seat capacity', 'Assignments and progress reports', 'Roster and activity tools', 'Managed educational workflows']
+        }
+      };
+      const requested = new URLSearchParams(location.search).get('plan');
+      const key = Object.prototype.hasOwnProperty.call(plans, requested) ? requested : 'pro';
+      const plan = plans[key];
+      document.title = `Buy ${plan.name} — DSA Visuals`;
+      document.getElementById('selectedPlanHeading').textContent = plan.name;
+      document.getElementById('selectedPrice').textContent = plan.price;
+      document.getElementById('selectedAudience').textContent = plan.audience;
+      document.getElementById('orderPlan').textContent = plan.name;
+      document.getElementById('orderPrice').textContent = plan.price;
+      const list = document.getElementById('selectedFeatures');
+      for (const feature of plan.features) {
+        const item = document.createElement('li');
+        item.textContent = feature;
+        list.appendChild(item);
+      }
+      document.getElementById('checkoutButton').addEventListener('click', () => {
+        const status = document.getElementById('checkoutStatus');
+        status.classList.add('error');
+        status.textContent = `The ${plan.name} plan is selected correctly, but secure payment is not connected yet. No charge has been made.`;
+        status.scrollIntoView({behavior:'smooth', block:'nearest'});
+      });
+    })();
+  </script>
+</body>
+</html>
