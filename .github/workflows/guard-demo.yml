@@ -1,31 +1,30 @@
-name: Guard proprietary demo paths
+name: Guard proprietary demo
 
 on:
   push:
-    branches: [main, gh-pages]
-    paths:
-      - 'sorting-math-arena-demo/**'
-      - '.github/CODEOWNERS'
-      - '.github/workflows/guard-demo.yml'
+    branches:
+      - main
+      - gh-pages
   pull_request:
-    branches: [main, gh-pages]
-    paths:
-      - 'sorting-math-arena-demo/**'
-      - '.github/CODEOWNERS'
-      - '.github/workflows/guard-demo.yml'
+    branches:
+      - main
 
 permissions:
   contents: read
 
 jobs:
-  owner-authorized-change:
+  ownership-guard:
     runs-on: ubuntu-latest
     steps:
-      - name: Verify authorized actor
+      - name: Enforce owner-only direct changes
         shell: bash
         run: |
-          echo "Actor: ${GITHUB_ACTOR}"
-          if [[ "${GITHUB_ACTOR}" != "neeraj5660" && "${GITHUB_ACTOR}" != "github-actions[bot]" ]]; then
-            echo "Only the repository owner may change the proprietary public demo or its deployment controls."
+          actor="${{ github.actor }}"
+          event="${{ github.event_name }}"
+          echo "Actor: $actor"
+          echo "Event: $event"
+          if [[ "$event" == "push" && "$actor" != "neeraj5660" && "$actor" != "github-actions[bot]" ]]; then
+            echo "Only the repository owner may push deployment or source changes directly."
             exit 1
           fi
+          echo "Ownership guard passed."

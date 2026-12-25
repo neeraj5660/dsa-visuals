@@ -1,12 +1,11 @@
 ## Change summary
 
-Describe the requested change.
+Describe the change and why it is needed.
 
-## Proprietary demo safeguards
+## Required checks
 
-- [ ] I confirm this change does not add credentials, API secrets, payment keys, private keys, or database connection strings.
-- [ ] I confirm this change does not expose subscription authority, premium server logic, or private source code.
-- [ ] I confirm the repository owner has reviewed the change.
-- [ ] I have tested the public demo on desktop and mobile.
-
-Changes to `sorting-math-arena-demo/**` require owner review.
+- [ ] I did not add credentials, tokens, payment keys, private source code, or premium server logic.
+- [ ] I tested sorting and Math Power interactions.
+- [ ] I checked desktop and mobile readability.
+- [ ] I did not remove ownership, licence, or subscription-limit controls.
+- [ ] I understand that publication requires Product Owner approval.

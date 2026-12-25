@@ -1,7 +1,7 @@
 # Security Policy
 
-Do not disclose vulnerabilities publicly. Contact the repository owner privately with reproducible steps and impact.
+Do not disclose suspected vulnerabilities in public issues or pull requests. Contact the repository owner privately and include reproducible steps, the affected URL, browser/version, and expected impact.
 
-Never commit passwords, tokens, API keys, webhook secrets, database credentials, payment credentials, private keys, or production environment files.
+The public GitHub Pages site is a limited static demonstration. Production subscription, payment, identity, private exports, and premium authorization must remain in the separately hosted server application.
 
-The public demo is static and proprietary. Subscription, payment, identity, premium export, and administrator logic must remain in a separately hosted private server application.
+This repository must never contain API secrets, webhook secrets, passwords, private keys, database credentials, or payment-provider credentials.
