@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://neeraj5660.github.io/dsa-visuals/sitemap.xml
