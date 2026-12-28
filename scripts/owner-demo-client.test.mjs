@@ -11,7 +11,7 @@ function setup(owner,initial=0){
  const make=()=>({id:'',style:{},textContent:'',disabled:false,children:[],classList:{toggle(){}},setAttribute(){},addEventListener(){},append(...v){this.children.push(...v)},appendChild(v){this.children.push(v)},insertAdjacentHTML(){},before(){},scrollIntoView(){}});
  for(const id of ['startSort','startMath','sortStatus','mathStatus','trialUsed','trialNote','subUsed','tabSorting','tabMath','tabPlans','ownerTestStatus']){const n=make();n.id=id;nodes.set('#'+id,n)}
  const tab=make();nodes.set('.tabbar',tab);
- const doc={cookie:'',head:make(),body:make(),querySelector:s=>nodes.get(s)||null,querySelectorAll:()=>[],createElement:make,addEventListener:(type,fn)=>listeners.set(type,fn),dispatchEvent:e=>events.push(e.detail)};
+ const doc={cookie:'',head:make(),body:make(),querySelector:s=>nodes.get(s)||null,querySelectorAll:()=>[],createElement:make,addEventListener:(type,fn)=>listeners.set(type,fn),dispatchEvent:e=>events.push(e.detail.event||e.detail)};
  function click(k){const b=nodes.get(k==='sort'?'#startSort':'#startMath');if(b.disabled)return false;let stopped=false;const e={target:{closest:()=>b},preventDefault(){stopped=true},stopImmediatePropagation(){stopped=true}};listeners.get('click')(e);if(!stopped)engineStarts++;return !stopped}
  for(const k of ['sort','math']){const n=nodes.get(k==='sort'?'#startSort':'#startMath');n.textContent='Start';n.click=()=>click(k)}
  class MutationObserver{constructor(fn){this.fn=fn}observe(n){observers.set(n,this.fn)}}

@@ -168,12 +168,12 @@
           host.appendChild(notice);
         }
         if (!ownerTest && !document.getElementById("telemetryScript")) {
-          const telemetry = document.createElement("script"); telemetry.id = "telemetryScript"; telemetry.src = "telemetry.js?v=20261228-analytics"; telemetry.async = false; document.body.appendChild(telemetry);
+          const telemetry = document.createElement("script"); telemetry.id = "telemetryScript"; telemetry.src = "telemetry.js?v=20261228-product-v3"; telemetry.async = false; document.body.appendChild(telemetry);
         }
         if (!document.getElementById("demoLimitScript")) {
           const script = document.createElement("script");
           script.id = "demoLimitScript";
-          script.src = "demo-limit.js?v=20261228-owner-v2"; script.async = false;
+          script.src = "demo-limit.js?v=20261228-product-v3"; script.async = false;
           document.body.appendChild(script);
         }
         if (!document.getElementById("purchaseRouterScript")) {

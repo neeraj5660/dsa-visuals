@@ -8,7 +8,7 @@ import {telemetry,istDay} from '../src/activity.mjs';
 if(!globalThis.crypto)globalThis.crypto=webcrypto;
 function env(){
  const sqlite=new DatabaseSync(':memory:');sqlite.exec('PRAGMA foreign_keys=ON');sqlite.exec(readFileSync(new URL('../migrations/0002_pilot_accounts.sql',import.meta.url),'utf8'));
- sqlite.exec(readFileSync(new URL('../migrations/0003_pilot_activity.sql',import.meta.url),'utf8'));
+ sqlite.exec(readFileSync(new URL('../migrations/0003_pilot_activity.sql',import.meta.url),'utf8'));sqlite.exec(readFileSync(new URL('../migrations/0004_pilot_product_support.sql',import.meta.url),'utf8'));
  const DB={prepare(sql){return {bind(...args){const s=sqlite.prepare(sql);return {first:async()=>s.get(...args)||null,all:async()=>({results:s.all(...args)}),run:async()=>({meta:{changes:Number(s.run(...args).changes)}}),batchRun:async()=>/^\s*SELECT\b/i.test(sql)?{results:s.all(...args),meta:{changes:0}}:{results:[],meta:{changes:Number(s.run(...args).changes)}}}}}},async batch(ops){sqlite.exec('BEGIN');try{const rs=[];for(const op of ops)rs.push(await op.batchRun());sqlite.exec('COMMIT');return rs}catch(e){sqlite.exec('ROLLBACK');throw e}}};
  return {ACCOUNT_MODE:'pilot',PILOT_OWNER_KEY:'a'.repeat(64),DB,sqlite};
 }
@@ -99,4 +99,55 @@ test('owner customer search, pagination, status filters, history and previous pe
  const prev=await call(e,'owner/activity?days=7&previous=1',undefined,o.cookie);
  const current=await call(e,'owner/activity?days=7',undefined,o.cookie);
  assert.equal(prev.data.daily.length,7);assert.ok(prev.data.end<current.data.start);assert.equal(prev.data.totals.registrations,0);
+});
+
+test('product details are consent-gated, validated, deduplicated and optional before migration',async()=>{
+ const e=env(),o=await call(e,'owner/login',{code:e.PILOT_OWNER_KEY});
+ const send=async(v)=>telemetry(new Request(origin+'/api/telemetry',{method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify(v)}),e);
+ const event={consent:true,event:'sort.start',visitor:'b'.repeat(64),id:'c'.repeat(64),features:['bubble','quick']};
+ assert.equal((await send({...event,consent:false})).status,400);
+ assert.equal((await send({...event,features:['factorial','bubble']})).status,400);
+ assert.equal((await send({...event,features:['bubble','bubble']})).status,400);
+ assert.equal((await send({...event,duration_ms:10})).status,400);
+ assert.equal((await (await send(event)).json()).featureRecorded,true);
+ await send(event);
+ const complete={...event,id:'d'.repeat(64),event:'sort.complete',duration_ms:1234};
+ await send(complete);await send(complete);
+ const math={...event,id:'e'.repeat(64),event:'math.start',features:['square','fibonacci']};await send(math);
+ const report=await call(e,'owner/product?days=1',undefined,o.cookie);
+ assert.equal(report.status,200);assert.equal(report.data.features.find(f=>f.feature==='bubble').starts,1);assert.equal(report.data.features.find(f=>f.feature==='bubble').avg_ms,1234);
+ assert.equal(report.data.features.find(f=>f.feature==='square').starts,1);assert.equal(report.data.recent.browsers,1);
+ assert.equal((await call(e,'owner/product?days=1')).status,401);
+ e.sqlite.exec('DROP TABLE pilot_feature_activity');
+ const fallback=await send({...event,id:'f'.repeat(64)});assert.equal(fallback.status,200);assert.equal((await fallback.json()).featureRecorded,false);
+ assert.equal((await call(e,'owner/product?days=1',undefined,o.cookie)).data.enabled,false);
+});
+test('support tickets are isolated by account and owner can update status',async()=>{
+ const e=env(),o=await call(e,'owner/login',{code:e.PILOT_OWNER_KEY});
+ const invite=async label=>{const x=await call(e,'owner/invite',{label},o.cookie);return call(e,'redeem',{code:x.data.inviteCode})};
+ const a=await invite('A'),b=await invite('B');
+ assert.equal((await call(e,'support/create',{subject:'',message:'x'},a.cookie)).status,400);
+ const ticket=await call(e,'support/create',{subject:'Math question',message:'How do I start?'},a.cookie);assert.equal(ticket.status,201);
+ assert.equal((await call(e,'support/list',undefined,b.cookie)).data.tickets.length,0);
+ assert.equal((await call(e,'owner/support',undefined,a.cookie)).status,403);
+ assert.equal((await call(e,'owner/support/update',{id:ticket.data.id,state:'resolved',reply:'Help provided'},o.cookie)).status,200);
+ assert.equal((await call(e,'support/list',undefined,a.cookie)).data.tickets[0].reply,'Help provided');
+ assert.equal((await call(e,'owner/support?state=resolved',undefined,o.cookie)).data.total,1);
+ for(let i=0;i<9;i++)assert.equal((await call(e,'support/create',{subject:'x',message:'y'},a.cookie)).status,201);
+ assert.equal((await call(e,'support/create',{subject:'x',message:'y'},a.cookie)).status,429);
+});
+test('classroom oversight and owner session maintenance',async()=>{
+ const e=env(),o=await call(e,'owner/login',{code:e.PILOT_OWNER_KEY}),o2=await call(e,'owner/login',{code:e.PILOT_OWNER_KEY});
+ const i=await call(e,'owner/invite',{label:'Teacher'},o.cookie),teacher=await call(e,'redeem',{code:i.data.inviteCode});
+ await call(e,'owner/grant',{id:i.data.id,plan:'classroom',days:7},o.cookie);
+ await call(e,'classroom/invite',{label:'Student'},teacher.cookie);
+ const r=await call(e,'owner/classrooms',undefined,o.cookie);assert.equal(r.data.classrooms[0].used,1);
+ assert.equal((await call(e,'owner/classroom-roster?id='+i.data.id,undefined,o.cookie)).data.students.length,1);
+ assert.equal((await call(e,'owner/classrooms',undefined,teacher.cookie)).status,403);
+ assert.equal((await call(e,'owner/security',undefined,o.cookie)).data.owner_sessions,2);
+ assert.equal((await call(e,'owner/revoke-other-sessions',{},o.cookie)).data.revoked,1);
+ assert.equal((await call(e,'owner/security',undefined,o2.cookie)).status,401);
+ e.sqlite.prepare('INSERT INTO pilot_rate(bucket,count,expires_at) VALUES(?,?,?)').run('expired',1,1);
+ assert.equal((await call(e,'owner/cleanup-expired',{},o.cookie)).data.rateBuckets,1);
+ assert.equal((await call(e,'me',undefined,teacher.cookie)).status,200);
 });

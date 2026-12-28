@@ -1,5 +1,5 @@
 (()=>{'use strict';
-const pref='dsa_analytics_opt_in_v1',store='dsa_analytics_day_v1';
+const pref='dsa_analytics_opt_in_v2',store='dsa_analytics_day_v1';
 const rand=()=>Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('');
 const day=()=>new Date(Date.now()+19800000).toISOString().slice(0,10);
 let consent=false,enabled=null,queue=[],sending=false,viewSent=false;
@@ -7,7 +7,7 @@ try{consent=localStorage.getItem(pref)==='yes'}catch{}
 const path=location.pathname.endsWith('plans.html')?'plans.view':'demo.view';
 const endpoint=new URL('api/telemetry',location.href).href;
 const panel=document.createElement('aside');panel.id='dsaAnalyticsPanel';panel.setAttribute('aria-label','Optional usage analytics');panel.style.cssText='position:relative;max-width:1100px;margin:12px auto;padding:12px 16px;color:#17243a;background:#f1f5fa;border:1px solid #ccd7e5;border-radius:10px;font:14px/1.5 system-ui;display:flex;flex-wrap:wrap;align-items:center;gap:8px;';
-const info=document.createElement('span');info.style.flex='1 1 250px';info.textContent='Optional usage analytics: share anonymous daily browser activity and demo starts/completions. No account identity is sent.';
+const info=document.createElement('span');info.style.flex='1 1 250px';info.textContent='Optional usage analytics: share anonymous daily browser activity and demo starts/completions, selected methods and elapsed race time. No account identity is sent.';
 const toggle=document.createElement('button');toggle.type='button';toggle.style.cssText='padding:8px 12px;color:#fff;background:#173b65;border:0;border-radius:6px;cursor:pointer;';
 const status=document.createElement('span');status.setAttribute('role','status');status.style.cssText='flex:1 0 100%;font-size:13px;color:#38506d;';
 const retry=document.createElement('button');retry.type='button';retry.textContent='Retry analytics';retry.hidden=true;
@@ -25,17 +25,18 @@ async function flush(){
    if(!response.ok)throw Error('HTTP '+response.status);
    const result=await response.json();if(result.accepted!==true)throw Error('Event not acknowledged');
    if(!consent)break;
-   queue.shift();retry.hidden=true;message('Recorded: '+item.payload.event.replaceAll('.',' ')+' — '+new Date().toLocaleTimeString('en-IN'));
+   queue.shift();retry.hidden=true;message('Recorded: '+item.payload.event.replaceAll('.',' ')+' — '+new Date().toLocaleTimeString('en-IN')+(result.featureRecorded===false?' (feature detail unavailable)':''));
   }
  }catch(err){if(consent){message('Analytics not recorded yet ('+err.message+'). Retry or check your connection.');retry.hidden=false}}
  finally{sending=false}
 }
-function send(event){
+function send(detail){
+ const event=typeof detail==='string'?detail:detail?.event;
  if(!consent)return;
  if(!['demo.view','plans.view','plan.select','sort.start','sort.complete','math.start','math.complete'].includes(event))return;
  const v=visitor();if(!v){message('Browser storage unavailable; analytics not recorded.');return}
  if(queue.length>=30){message('Analytics queue full; retry pending events.');retry.hidden=false;return}
- queue.push({day:day(),payload:{consent:true,event,visitor:v,id:rand()}});void flush();
+ queue.push({day:day(),payload:{consent:true,event,visitor:v,id:rand(),...(Array.isArray(detail?.features)?{features:detail.features}:{}),...(Number.isInteger(detail?.duration_ms)?{duration_ms:detail.duration_ms}:{})}});void flush();
 }
 function pageView(){if(consent&&!viewSent){viewSent=true;send(path)}}
 async function connect(){
