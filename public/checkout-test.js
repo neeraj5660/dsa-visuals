@@ -1,0 +1,17 @@
+(()=>{'use strict';
+const button=document.getElementById('checkoutButton'),status=document.getElementById('checkoutStatus');
+const plan=new URLSearchParams(location.search).get('plan');
+const key=['pro','creator','classroom'].includes(plan)?plan:'pro';
+const say=(s)=>{status.textContent=s;};
+const api=async(path,options={})=>{const r=await fetch('api/checkout/'+path,{credentials:'same-origin',...options,headers:{'Content-Type':'application/json',...options.headers}});if(!r.headers.get('content-type')?.includes('application/json'))throw Error('Checkout requires the Cloudflare-hosted website. GitHub Pages is a static preview.');const data=await r.json();if(!r.ok)throw Object.assign(Error(data.error||'Checkout unavailable.'),{status:r.status});return data};
+const post=(path,data)=>api(path,{method:'POST',body:JSON.stringify(data)});
+const result=v=>say('TEST ONLY — '+v.status+(v.testEntitlement?' · verified test entitlement, no paid features unlocked.':' · no verified active test entitlement.'));
+let enabled=false;
+const access=document.createElement('input');access.type='password';access.autocomplete='off';access.placeholder='Private test access code';access.setAttribute('aria-label','Private test access code');access.style.cssText='display:block;width:100%;padding:12px;margin:12px 0;border:1px solid #bdc9d6;border-radius:10px;font:inherit';access.hidden=true;
+button.before(access);
+const refresh=document.createElement('button');refresh.className='button';refresh.type='button';refresh.textContent='Refresh test subscription status';refresh.hidden=true;button.after(refresh);
+const loadRazorpay=()=>new Promise((resolve,reject)=>{if(window.Razorpay)return resolve();const s=document.createElement('script');s.src='https://checkout.razorpay.com/v1/checkout.js';s.onload=resolve;s.onerror=()=>reject(Error('Unable to load Razorpay checkout.'));document.head.append(s)});
+window.DSAStartCheckout=async()=>{if(!enabled)return say('Test checkout unavailable. No payment has been collected.');button.disabled=true;try{try{await api('session')}catch(e){if(e.status!==401)throw e;if(!access.value)throw Error('Enter your private test access code.');await post('session',{code:access.value});access.value='';}const data=await post('subscription',{plan:key});if(data.mode!=='test'||!/^rzp_test_/.test(data.key))throw Error('Non-test checkout blocked.');await loadRazorpay();const rzp=new window.Razorpay({key:data.key,subscription_id:data.subscriptionId,name:'DSA Visuals — TEST',description:'Test monthly subscription',handler:async response=>{try{result(await post('verify',response))}catch(e){say(e.message)}},modal:{ondismiss:()=>say('Test checkout closed. No paid access granted.')}});rzp.on('payment.failed',()=>say('Test payment failed. No paid access granted.'));rzp.open();}catch(e){say(e.message)}finally{button.disabled=false}};
+refresh.onclick=async()=>{try{result(await api('status?plan='+encodeURIComponent(key)))}catch(e){say(e.message)}};
+(async()=>{try{const c=await api('config');enabled=c.enabled===true&&c.mode==='test';if(enabled){access.hidden=false;refresh.hidden=false;button.textContent='Start Razorpay test checkout';say('Private test mode. No real money will be charged.');}else{button.disabled=true;say('Test checkout is not configured. No payment can be collected.');}}catch(e){button.disabled=true;say(e.message)}})();
+})();
