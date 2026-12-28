@@ -6,7 +6,7 @@ import vm from 'node:vm';
 const code=readFileSync(new URL('../public/telemetry.js',import.meta.url),'utf8');
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 function setup({optIn=false,fail=false}={}){
- const storage=new Map(optIn?[['dsa_analytics_opt_in_v1','yes']]:[]);
+ const storage=new Map(optIn?[['dsa_analytics_opt_in_v2','yes']]:[]);
  const handlers=new Map(),posts=[];
  let panel,failNext=fail,configResolve;
  const config=new Promise(resolve=>{configResolve=resolve});

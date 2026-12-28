@@ -1,5 +1,5 @@
 (()=>{'use strict';
-const pref='dsa_analytics_opt_in_v1',store='dsa_analytics_day_v1';
+const pref='dsa_analytics_opt_in_v2',store='dsa_analytics_day_v1';
 const rand=()=>Array.from(crypto.getRandomValues(new Uint8Array(32)),b=>b.toString(16).padStart(2,'0')).join('');
 const day=()=>new Date(Date.now()+19800000).toISOString().slice(0,10);
 let consent=false,enabled=null,queue=[],sending=false,viewSent=false;
