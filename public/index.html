@@ -136,6 +136,13 @@
   <script src="payload-4.js"></script>
   <script type="module">
     try {
+      const ownerTest = new URLSearchParams(location.search).get("owner_test")==="1";
+      if(ownerTest){
+        try{
+          const r=await fetch("api/accounts/owner/test",{credentials:"same-origin",cache:"no-store"});
+          if(!r.ok || !(await r.json()).allowed)throw Error("Owner session required");
+        }catch{location.replace("accounts.html");throw Error("Owner session required");}
+      }
       const encoded = window.__ARENA_PAYLOAD__;
       const bytes = Uint8Array.from(atob(encoded), character => character.charCodeAt(0));
       const decompression = new DecompressionStream("gzip");
@@ -143,8 +150,9 @@
       document.open();
       document.write(html);
       document.close();
+      window.__DSA_OWNER_TEST__=ownerTest;
       setTimeout(() => {
-        document.title = "DSA Visuals — Free Demo";
+        document.title = ownerTest ? "DSA Visuals — Owner Testing" : "DSA Visuals — Free Demo";
         const heading = document.querySelector(".brand h1") || document.querySelector("h1");
         if (heading) heading.textContent = "DSA Visuals — Free Demo";
         const brandLabel = document.querySelector(".brand small");
@@ -159,13 +167,13 @@
           notice.innerHTML = '© 2026 NG / Neeraj Gandhi. All Rights Reserved. Public educational interaction is permitted; copying, redistribution, republishing, resale, commercial reuse, or modified hosting is prohibited without written authorization. <a href="LICENSE.txt" target="_blank" rel="noopener noreferrer" style="color:#1c4d7d;font-weight:900">Read the licence</a>.';
           host.appendChild(notice);
         }
-        if (!document.getElementById("telemetryScript")) {
+        if (!ownerTest && !document.getElementById("telemetryScript")) {
           const telemetry = document.createElement("script"); telemetry.id = "telemetryScript"; telemetry.src = "telemetry.js?v=20261228-analytics"; telemetry.async = false; document.body.appendChild(telemetry);
         }
         if (!document.getElementById("demoLimitScript")) {
           const script = document.createElement("script");
           script.id = "demoLimitScript";
-          script.src = "demo-limit.js?v=20261228-analytics"; script.async = false;
+          script.src = "demo-limit.js?v=20261228-owner-v2"; script.async = false;
           document.body.appendChild(script);
         }
         if (!document.getElementById("purchaseRouterScript")) {
