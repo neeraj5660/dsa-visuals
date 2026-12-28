@@ -4,8 +4,9 @@
   "private": true,
   "description": "Private source repository for the DSA Visuals public demo.",
   "scripts": {
-    "build": "node -e \"console.log('Static site is ready in ./public')\"",
-    "deploy": "wrangler deploy"
+    "build": "node scripts/verify-purchase.mjs",
+    "deploy": "wrangler deploy",
+    "test": "node scripts/verify-purchase.mjs"
   },
   "devDependencies": {
     "wrangler": "^4.0.0"
