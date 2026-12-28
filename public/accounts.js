@@ -120,8 +120,12 @@ $('activityDays').onchange=()=>refreshActivity().catch(e=>say(e.message));
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!$('owner').hidden)refreshActivity().catch(e=>say(e.message))});
 setInterval(()=>{if(!document.hidden&&!$('owner').hidden)refreshActivity().catch(e=>say(e.message))},15000);
 $('activityCsv').onclick=()=>{if(!activityData)return;const fields=['day',...Object.keys(activityData.totals)];const csv=[fields.join(','),...activityData.daily.map(r=>fields.map(k=>r[k]).join(','))].join('\n');const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='dsa-activity-'+activityData.end+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
+async function refreshPremium(){
+ const g=auxGeneration;
+ try{const v=await api('premium/catalog');if(g!==auxGeneration||$('account').hidden)return;show('premiumPanel',v.items.length>0);$('premiumNote').textContent=v.enabled?'Downloads require current subscription permissions.':'Private download storage not yet enabled.';$('premiumItems').replaceChildren();if(v.enabled)for(const item of v.items){const li=document.createElement('li'),link=document.createElement('a');link.textContent=item.title;link.href='api/accounts/premium/download?id='+encodeURIComponent(item.id);li.append(link);$('premiumItems').append(li)}}catch(e){if(g===auxGeneration&&!$('account').hidden){show('premiumPanel',true);$('premiumNote').textContent=e.message}}
+}
 async function refresh(){
- $('cancelRecovery').click();show('learningLink',false);
+ $('cancelRecovery').click();show('learningLink',false);show('premiumPanel',false);$('premiumItems').replaceChildren();$('premiumNote').textContent='';
  auxGeneration++;supportRequest++;productData=null;for(const id of ['myTickets','ownerTickets','ownerClassrooms','ownerRoster','productTable','recentMetrics','sessionMetrics'])$(id).replaceChildren();for(const id of ['mySupportNote','supportNote','classroomNote','ownerRosterTitle','productNote','sessionNote'])$(id).textContent='';show('supportUpdate',false);$('supportReply').value='';$('supportId').value='';$('ticketSubject').value='';$('ticketMessage').value='';for(const id of ['account','teacher','owner','logout','mySupport'])show(id,false);activityRequest++;customerRequest++;activityData=null;show('customerDetail',false);$('customerDetailEvents').replaceChildren();$('testMetrics').replaceChildren();$('activityTrend').replaceChildren();$('databaseStatus').textContent='Not checked in this session.';$('activityMetrics').replaceChildren();$('activityTable').replaceChildren();$('accountActivity').replaceChildren();$('customers').replaceChildren();$('audit').replaceChildren();$('metrics').replaceChildren();$('students').replaceChildren();
  let me;try{me=await api('me')}catch(e){if([401,403].includes(e.status)){show('credentials',true);say('Private pilot sign-in.');return}throw e}
  show('credentials',false);show('logout',true);
@@ -132,6 +136,7 @@ async function refresh(){
   $('audit').replaceChildren();for(const a of v.audit)row($('audit'),new Date(a.created_at*1000).toLocaleString()+' · '+a.action+' · '+a.target);
  }else{
   show('account',true);show('mySupport',true);await refreshMyTickets();$('accountText').textContent=me.account.label+' · '+me.entitlement.plan+' pilot'+(me.entitlement.expires?' · expires '+new Date(me.entitlement.expires*1000).toLocaleString():'');$('features').textContent='Permissions: '+(me.entitlement.features.join(', ')||'free demo only');
+  await refreshPremium();
   show('learningLink',me.entitlement.plan==='classroom'||(me.account.kind==='student'&&me.entitlement.plan==='pro'));
   if(me.entitlement.plan==='classroom'){show('teacher',true);const v=await api('classroom/roster');$('capacity').textContent=v.used+' / '+v.capacity+' seats reserved';$('students').replaceChildren();for(const a of v.students)row($('students'),a.label+' · '+(a.redeemed?'redeemed':'pending invite'),[['Remove',async()=>{if(confirm('Remove this seat and its inherited access?')){await api('classroom/remove',{id:a.id});await refresh()}}]])}
  }

@@ -1,3 +1,4 @@
+import {premiumRoute} from './premium.mjs';
 import {assignmentRoute} from './learning.mjs';
 import {recordAccountActivity,activityReport,productReport} from './activity.mjs';
 const enc=new TextEncoder();
@@ -97,6 +98,7 @@ async function route(req,e){
  if(p==='me'&&m==='GET')return out(s.role==='owner'?{role:'owner',mode:'pilot'}:{role:'account',account:{id:s.account.id,label:s.account.label,kind:s.account.kind},entitlement:await entitlement(e,s.account)});
  if(p==='feature'&&m==='GET'){if(s.role!=='account'||!(await entitlement(e,s.account)).features.includes(u.searchParams.get('name')))fail(403,'Feature not included in active pilot access.');return out({allowed:true,mode:'pilot'});}
 
+ if(p.startsWith('premium/'))return premiumRoute({e,s,p,m,u,entitlement,fail,out});
  if(p.startsWith('learning/'))return assignmentRoute({req,e,s,p,m,u,first,all,run,input,fail,out,now,random,valid});
  if(p.startsWith('support/')){
   if(s.role!=='account')fail(403,'Customer account required.');
@@ -245,7 +247,7 @@ async function route(req,e){
   if(p==='owner/summary'&&m==='GET'){
    const stats=await first(e,"SELECT COUNT(*) AS accounts, SUM(CASE WHEN disabled=0 AND login_hash IS NOT NULL THEN 1 ELSE 0 END) AS redeemed, SUM(CASE WHEN disabled=0 AND plan<>'free' AND plan_expires>? THEN 1 ELSE 0 END) AS active_grants, SUM(CASE WHEN disabled=0 AND plan='classroom' AND plan_expires>? THEN 1 ELSE 0 END) AS classrooms FROM pilot_accounts",now(),now());
    const seats=await first(e,"SELECT COUNT(*) AS seats FROM pilot_seats s JOIN pilot_accounts a ON a.id=s.teacher_id WHERE s.active=1 AND a.disabled=0 AND a.plan='classroom' AND a.plan_expires>?",now());
-   return out({stats:{...stats,...seats},accounts:await all(e,'SELECT id,label,kind,plan,plan_expires,disabled,created_at,CASE WHEN login_hash IS NULL THEN 0 ELSE 1 END AS redeemed,(SELECT MAX(ts) FROM pilot_activity WHERE account_id=pilot_accounts.id) AS last_login FROM pilot_accounts ORDER BY created_at DESC,id LIMIT 100'),audit:await all(e,"SELECT actor,action,target,created_at FROM pilot_audit WHERE action NOT LIKE 'owner.test.%' ORDER BY id DESC LIMIT 30"),mode:'pilot',billing:'not connected'});
+   return out({stats:{...stats,...seats},accounts:await all(e,'SELECT id,label,kind,plan,plan_expires,disabled,created_at,CASE WHEN login_hash IS NULL THEN 0 ELSE 1 END AS redeemed,(SELECT MAX(ts) FROM pilot_activity WHERE account_id=pilot_accounts.id) AS last_login FROM pilot_accounts ORDER BY created_at DESC,id LIMIT 100'),audit:await all(e,"SELECT actor,action,target,created_at FROM pilot_audit WHERE action NOT LIKE 'owner.test.%' ORDER BY id DESC LIMIT 30"),mode:'pilot',billing:'not connected',premiumStorageReady:e.PREMIUM_MODE==='pilot'&&!!e.PREMIUM_ASSETS});
   }
  }
  if(p.startsWith('classroom/')){

@@ -35,3 +35,6 @@ Apply migrations/0005_pilot_learning.sql to production D1 after 0004. Classroom 
 
 ### Combined V3/V4 release
 Apply 0004 (already provisioned in the pilot) and 0005 in order. The owner database check reports core health, product/support readiness and classroom schema readiness separately. Only active classroom teachers and students with inherited Pro access receive the learning link. Classroom completion is a basic self-reported checklist, not an exam, grade or arena performance report. Account recovery is retained. Payment remains disabled.
+
+### Premium private download gateway
+The gateway is disabled in production and previews by default. No new D1 migration. For a later authorized rollout, create a private Cloudflare R2 bucket (no public URL or custom domain), upload actual licensed objects at the fixed keys in src/premium.mjs, bind it as PREMIUM_ASSETS in production only and set PREMIUM_MODE to pilot. Never put premium files under public/ or GitHub Pages. Test anonymous, free, Pro, Creator, classroom student, expired and revoked accounts before activating. Each download rechecks current entitlements. The catalog lists candidate pilot items, not confirmed uploaded assets. Downloaded copies cannot be technically recalled or prevented from being copied. This gateway is not a full paid arena or a video rendering service. Checkout remains disabled.
