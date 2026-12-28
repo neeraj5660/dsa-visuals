@@ -1,3 +1,4 @@
+import {assignmentRoute} from './learning.mjs';
 import {recordAccountActivity,activityReport,productReport} from './activity.mjs';
 const enc=new TextEncoder();
 const now=()=>Math.floor(Date.now()/1000);
@@ -91,6 +92,7 @@ async function route(req,e){
  if(p==='me'&&m==='GET')return out(s.role==='owner'?{role:'owner',mode:'pilot'}:{role:'account',account:{id:s.account.id,label:s.account.label,kind:s.account.kind},entitlement:await entitlement(e,s.account)});
  if(p==='feature'&&m==='GET'){if(s.role!=='account'||!(await entitlement(e,s.account)).features.includes(u.searchParams.get('name')))fail(403,'Feature not included in active pilot access.');return out({allowed:true,mode:'pilot'});}
 
+ if(p.startsWith('learning/'))return assignmentRoute({req,e,s,p,m,u,first,all,run,input,fail,out,now,random,valid});
  if(p.startsWith('support/')){
   if(s.role!=='account')fail(403,'Customer account required.');
   if(!await first(e,"SELECT name FROM sqlite_master WHERE type='table' AND name='pilot_support'"))fail(503,'Support database setup pending.');
