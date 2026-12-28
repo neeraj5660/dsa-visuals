@@ -1,4 +1,4 @@
-import {recordAccountActivity,activityReport} from './activity.mjs';
+import {recordAccountActivity,activityReport,productReport} from './activity.mjs';
 const enc=new TextEncoder();
 const now=()=>Math.floor(Date.now()/1000);
 const hex=x=>Array.from(new Uint8Array(x),v=>v.toString(16).padStart(2,'0')).join('');
@@ -90,8 +90,64 @@ async function route(req,e){
  if(p==='logout'&&m==='POST'){await run(e,'DELETE FROM pilot_sessions WHERE id=?',s.id);return out({ok:true},200,{'Set-Cookie':cookie('',0)});}
  if(p==='me'&&m==='GET')return out(s.role==='owner'?{role:'owner',mode:'pilot'}:{role:'account',account:{id:s.account.id,label:s.account.label,kind:s.account.kind},entitlement:await entitlement(e,s.account)});
  if(p==='feature'&&m==='GET'){if(s.role!=='account'||!(await entitlement(e,s.account)).features.includes(u.searchParams.get('name')))fail(403,'Feature not included in active pilot access.');return out({allowed:true,mode:'pilot'});}
+
+ if(p.startsWith('support/')){
+  if(s.role!=='account')fail(403,'Customer account required.');
+  if(!await first(e,"SELECT name FROM sqlite_master WHERE type='table' AND name='pilot_support'"))fail(503,'Support database setup pending.');
+  if(p==='support/list'&&m==='GET')return out({tickets:await all(e,'SELECT id,subject,message,state,reply,created_at,updated_at FROM pilot_support WHERE account_id=? ORDER BY created_at DESC,id LIMIT 50',s.account_id)});
+  if(p==='support/create'&&m==='POST'){
+   const v=await input(req),subject=typeof v.subject==='string'?v.subject.trim():'',message=typeof v.message==='string'?v.message.trim():'';
+   if(!subject||subject.length>100||!message||message.length>1500)fail(400,'Enter a subject (1–100) and message (1–1500 characters).');
+   const id=random(),t=now();
+   const r=await run(e,"INSERT INTO pilot_support(id,account_id,subject,message,created_at,updated_at) SELECT ?,?,?,?,?,? WHERE (SELECT COUNT(*) FROM pilot_support WHERE account_id=? AND created_at>?)<10",id,s.account_id,subject,message,t,t,s.account_id,t-86400);
+   if(r.meta.changes!==1)fail(429,'Daily support ticket limit reached.');
+   return out({id,ok:true},201);
+  }
+ }
  if(p.startsWith('owner/')){
   if(s.role!=='owner')fail(403,'Owner access required.');
+
+  if(p==='owner/product'&&m==='GET')return out(await productReport(e,Number(u.searchParams.get('days'))));
+  if(p==='owner/classrooms'&&m==='GET'){
+   const classrooms=await all(e,"SELECT a.id,a.label,a.plan_expires,(SELECT COUNT(*) FROM pilot_seats s WHERE s.teacher_id=a.id AND s.active=1) AS used,(SELECT COUNT(*) FROM pilot_seats s JOIN pilot_accounts b ON b.id=s.student_id WHERE s.teacher_id=a.id AND s.active=1 AND b.disabled=0 AND b.login_hash IS NOT NULL) AS redeemed FROM pilot_accounts a WHERE a.kind='customer' AND a.plan='classroom' AND a.disabled=0 AND a.plan_expires>? ORDER BY a.plan_expires,a.id LIMIT 100",now());
+   return out({classrooms,capacity:40,limit:100});
+  }
+  if(p==='owner/classroom-roster'&&m==='GET'){
+   const id=u.searchParams.get('id');if(!valid(id))fail(400,'Invalid classroom.');
+   const teacher=await first(e,"SELECT id,label,plan_expires FROM pilot_accounts WHERE id=? AND kind='customer' AND plan='classroom' AND disabled=0 AND plan_expires>?",id,now());
+   if(!teacher)fail(404,'Active classroom not found.');
+   const students=await all(e,"SELECT a.id,a.label,CASE WHEN a.login_hash IS NULL THEN 0 ELSE 1 END AS redeemed,a.disabled,(SELECT MAX(ts) FROM pilot_activity WHERE account_id=a.id) AS last_seen FROM pilot_seats s JOIN pilot_accounts a ON a.id=s.student_id WHERE s.teacher_id=? AND s.active=1 ORDER BY s.created_at,a.id",id);
+   return out({teacher,students,capacity:40});
+  }
+  if(p.startsWith('owner/support')){
+   if(!await first(e,"SELECT name FROM sqlite_master WHERE type='table' AND name='pilot_support'"))return out({enabled:false,tickets:[]});
+   if(p==='owner/support'&&m==='GET'){
+    const state=u.searchParams.get('state')||'all';if(!['all','open','in_progress','resolved'].includes(state))fail(400,'Invalid ticket status.');
+    const page=Math.min(10000,Math.max(1,parseInt(u.searchParams.get('page')||'1',10)||1)),where=state==='all'?'':' WHERE t.state=?',args=state==='all'?[]:[state];
+    const count=await first(e,'SELECT COUNT(*) AS n FROM pilot_support t'+where,...args);
+    const tickets=await all(e,'SELECT t.id,t.subject,t.message,t.state,t.reply,t.created_at,t.updated_at,a.label FROM pilot_support t JOIN pilot_accounts a ON a.id=t.account_id'+where+' ORDER BY t.updated_at DESC,t.id LIMIT 25 OFFSET ?',...args,(page-1)*25);
+    return out({enabled:true,tickets,total:Number(count.n),page,limit:25});
+   }
+   if(p==='owner/support/update'&&m==='POST'){
+    const v=await input(req),reply=typeof v.reply==='string'?v.reply.trim():null;
+    if(!valid(v.id)||!['open','in_progress','resolved'].includes(v.state)||reply===null||reply.length>1500)fail(400,'Invalid support update.');
+    const r=await e.DB.batch([q(e,'UPDATE pilot_support SET state=?,reply=?,updated_at=? WHERE id=?',v.state,reply,now(),v.id),q(e,"INSERT INTO pilot_audit(actor,action,target,created_at) SELECT 'owner',?,id,? FROM pilot_support WHERE id=?",'support.'+v.state,now(),v.id)]);
+    if(r[0].meta.changes!==1)fail(404,'Ticket not found.');
+    return out({ok:true});
+   }
+  }
+  if(p==='owner/security'&&m==='GET'){
+   const t=now(),v=await first(e,"SELECT SUM(CASE WHEN role='owner' AND expires_at>? THEN 1 ELSE 0 END) AS owner_sessions,SUM(CASE WHEN role='account' AND expires_at>? THEN 1 ELSE 0 END) AS account_sessions,SUM(CASE WHEN expires_at<=? THEN 1 ELSE 0 END) AS expired_sessions FROM pilot_sessions",t,t,t);
+   return out({owner_sessions:Number(v.owner_sessions||0),account_sessions:Number(v.account_sessions||0),expired_sessions:Number(v.expired_sessions||0),owner_session_expires:s.expires_at,mfa:false});
+  }
+  if(p==='owner/revoke-other-sessions'&&m==='POST'){
+   const r=await e.DB.batch([q(e,"DELETE FROM pilot_sessions WHERE role='owner' AND id<>?",s.id),q(e,"INSERT INTO pilot_audit(actor,action,target,created_at) VALUES('owner','owner.sessions.revoke','other-owner-sessions',?)",now())]);
+   return out({revoked:r[0].meta.changes});
+  }
+  if(p==='owner/cleanup-expired'&&m==='POST'){
+   const t=now(),r=await e.DB.batch([q(e,'DELETE FROM pilot_sessions WHERE expires_at<=?',t),q(e,'DELETE FROM pilot_rate WHERE expires_at<=?',t),q(e,"INSERT INTO pilot_audit(actor,action,target,created_at) VALUES('owner','maintenance.cleanup','expired-sessions-and-rate-buckets',?)",t)]);
+   return out({sessions:r[0].meta.changes,rateBuckets:r[1].meta.changes});
+  }
   if(p==='owner/test'&&m==='GET')return out({allowed:true,mode:'owner-test',expires:s.expires_at});
   if(p==='owner/test'&&m==='POST'){
    const v=await input(req);
