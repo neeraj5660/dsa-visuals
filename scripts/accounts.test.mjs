@@ -228,3 +228,34 @@ test('combined classroom schema check is optional and independent of V3',async()
  assert.equal(after.status,200);assert.equal(after.data.ok,true);assert.equal(after.data.productSupportReady,true);assert.equal(after.data.learningReady,false);
  assert.deepEqual(after.data.missingLearning,['pilot_assignment_progress']);
 });
+
+test('private premium downloads are fail-closed and enforce current entitlement',async()=>{
+ const e=env(),o=await call(e,'owner/login',{code:e.PILOT_OWNER_KEY});
+ async function customer(label,plan){const i=await call(e,'owner/invite',{label},o.cookie);const u=await call(e,'redeem',{code:i.data.inviteCode});if(plan!=='free')await call(e,'owner/grant',{id:i.data.id,plan,days:7},o.cookie);return {...u,id:i.data.id}}
+ const free=await customer('Free','free'),pro=await customer('Pro','pro'),creator=await customer('Creator','creator'),teacher=await customer('Teacher','classroom');
+ const invite=await call(e,'classroom/invite',{label:'Student'},teacher.cookie),student=await call(e,'redeem',{code:invite.data.inviteCode});
+ const hits=[];
+ e.PREMIUM_ASSETS={async get(key){hits.push(key);return {body:'sample'}}};
+ async function download(id,cookie){const headers=cookie?{cookie}:{};return accountFetch(new Request(origin+'/api/accounts/premium/download?id='+encodeURIComponent(id),{headers}),e)}
+ assert.equal((await download('logic-guide',pro.cookie)).status,503);
+ assert.equal(hits.length,0);
+ e.PREMIUM_MODE='pilot';
+ assert.equal((await download('logic-guide')).status,401);
+ assert.equal((await download('logic-guide',o.cookie)).status,403);
+ assert.equal((await download('logic-guide',free.cookie)).status,403);
+ assert.equal((await download('creator-export-sample',pro.cookie)).status,403);
+ assert.equal((await download('../logic-guide',creator.cookie)).status,404);
+ assert.equal(hits.length,0);
+ assert.equal((await call(e,'premium/catalog',undefined,free.cookie)).data.items.length,0);
+ assert.equal((await call(e,'premium/catalog',undefined,creator.cookie)).data.items.length,3);
+ const r=await download('logic-guide',pro.cookie);assert.equal(r.status,200);assert.equal(await r.text(),'sample');assert.equal(r.headers.get('cache-control'),'private, no-store, max-age=0');assert.equal(r.headers.get('content-disposition'),'attachment; filename="dsa-logic-guide.pdf"');
+ assert.equal((await download('creator-export-sample',creator.cookie)).status,200);
+ assert.equal((await download('logic-guide',student.cookie)).status,200);
+ await call(e,'classroom/remove',{id:invite.data.id},teacher.cookie);
+ assert.equal((await download('logic-guide',student.cookie)).status,403);
+ e.sqlite.prepare('UPDATE pilot_accounts SET plan_expires=0 WHERE id=?').run(pro.id);
+ assert.equal((await download('logic-guide',pro.cookie)).status,403);
+ await call(e,'owner/revoke',{id:creator.id},o.cookie);
+ assert.equal((await download('creator-export-sample',creator.cookie)).status,401);
+ assert.deepEqual(hits,['v1/logic-guide.pdf','v1/creator-export.webm','v1/logic-guide.pdf']);
+});
