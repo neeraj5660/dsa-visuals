@@ -9,6 +9,7 @@ if(!globalThis.crypto)globalThis.crypto=webcrypto;
 function env(){
  const sqlite=new DatabaseSync(':memory:');sqlite.exec('PRAGMA foreign_keys=ON');sqlite.exec(readFileSync(new URL('../migrations/0002_pilot_accounts.sql',import.meta.url),'utf8'));
  sqlite.exec(readFileSync(new URL('../migrations/0003_pilot_activity.sql',import.meta.url),'utf8'));sqlite.exec(readFileSync(new URL('../migrations/0004_pilot_product_support.sql',import.meta.url),'utf8'));
+ sqlite.exec(readFileSync(new URL('../migrations/0005_pilot_learning.sql',import.meta.url),'utf8'));
  const DB={prepare(sql){return {bind(...args){const s=sqlite.prepare(sql);return {first:async()=>s.get(...args)||null,all:async()=>({results:s.all(...args)}),run:async()=>({meta:{changes:Number(s.run(...args).changes)}}),batchRun:async()=>/^\s*SELECT\b/i.test(sql)?{results:s.all(...args),meta:{changes:0}}:{results:[],meta:{changes:Number(s.run(...args).changes)}}}}}},async batch(ops){sqlite.exec('BEGIN');try{const rs=[];for(const op of ops)rs.push(await op.batchRun());sqlite.exec('COMMIT');return rs}catch(e){sqlite.exec('ROLLBACK');throw e}}};
  return {ACCOUNT_MODE:'pilot',PILOT_OWNER_KEY:'a'.repeat(64),DB,sqlite};
 }
@@ -150,4 +151,34 @@ test('classroom oversight and owner session maintenance',async()=>{
  e.sqlite.prepare('INSERT INTO pilot_rate(bucket,count,expires_at) VALUES(?,?,?)').run('expired',1,1);
  assert.equal((await call(e,'owner/cleanup-expired',{},o.cookie)).data.rateBuckets,1);
  assert.equal((await call(e,'me',undefined,teacher.cookie)).status,200);
+});
+
+test('classroom assignments enforce teacher ownership, active seats and self-reported completion',async()=>{
+ const e=env(),o=await call(e,'owner/login',{code:e.PILOT_OWNER_KEY});
+ async function teacher(label){const i=await call(e,'owner/invite',{label},o.cookie);const t=await call(e,'redeem',{code:i.data.inviteCode});await call(e,'owner/grant',{id:i.data.id,plan:'classroom',days:7},o.cookie);return t;}
+ async function student(t,label){const i=await call(e,'classroom/invite',{label},t.cookie);return {id:i.data.id,...await call(e,'redeem',{code:i.data.inviteCode})};}
+ const a=await teacher('Teacher A'),b=await teacher('Teacher B'),x=await student(a,'Student X'),y=await student(b,'Student Y');
+ const v={title:'Sorting practice',instructions:'Compare bubble and merge.',arena:'sorting'};
+ assert.equal((await call(e,'learning/list')).status,401);
+ assert.equal((await call(e,'learning/list',undefined,o.cookie)).status,403);
+ assert.equal((await call(e,'learning/create',v,x.cookie)).status,403);
+ const created=await call(e,'learning/create',v,a.cookie);assert.equal(created.status,201);const id=created.data.id;
+ assert.equal((await call(e,'learning/list',undefined,x.cookie)).data.assignments.length,1);
+ assert.equal((await call(e,'learning/list',undefined,y.cookie)).data.assignments.length,0);
+ assert.equal((await call(e,'learning/complete',{id},y.cookie)).status,404);
+ assert.equal((await call(e,'learning/progress?id='+id,undefined,b.cookie)).status,404);
+ assert.equal((await call(e,'learning/progress?id='+id,undefined,x.cookie)).status,403);
+ assert.equal((await call(e,'learning/complete',{id},x.cookie)).status,200);
+ assert.equal((await call(e,'learning/complete',{id},x.cookie)).status,200);
+ assert.equal((await call(e,'learning/list',undefined,a.cookie)).data.assignments[0].completed,1);
+ assert.ok((await call(e,'learning/progress?id='+id,undefined,a.cookie)).data.students[0].completed_at);
+ assert.equal((await call(e,'learning/archive',{id},b.cookie)).status,404);
+ assert.equal((await call(e,'learning/archive',{id},a.cookie)).status,200);
+ assert.equal((await call(e,'learning/list',undefined,x.cookie)).data.assignments.length,0);
+ assert.equal((await call(e,'learning/complete',{id},x.cookie)).status,404);
+ await call(e,'classroom/remove',{id:x.id},a.cookie);
+ assert.equal((await call(e,'learning/list',undefined,x.cookie)).status,403);
+ e.sqlite.exec('DROP TABLE pilot_assignment_progress');
+ assert.equal((await call(e,'learning/list',undefined,a.cookie)).status,503);
+ assert.equal((await call(e,'classroom/roster',undefined,a.cookie)).status,200);
 });
