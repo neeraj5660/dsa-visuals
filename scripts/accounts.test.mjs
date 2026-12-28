@@ -7,7 +7,7 @@ import {accountFetch} from '../src/accounts.mjs';
 if(!globalThis.crypto)globalThis.crypto=webcrypto;
 function env(){
  const sqlite=new DatabaseSync(':memory:');sqlite.exec('PRAGMA foreign_keys=ON');sqlite.exec(readFileSync(new URL('../migrations/0002_pilot_accounts.sql',import.meta.url),'utf8'));
- const DB={prepare(sql){return {bind(...args){const s=sqlite.prepare(sql);return {first:async()=>s.get(...args)||null,all:async()=>({results:s.all(...args)}),run:async()=>({meta:{changes:Number(s.run(...args).changes)}})}}},async batch(ops){sqlite.exec('BEGIN');try{const rs=[];for(const op of ops)rs.push(await op.run());sqlite.exec('COMMIT');return rs}catch(e){sqlite.exec('ROLLBACK');throw e}}};
+ const DB={prepare(sql){return {bind(...args){const s=sqlite.prepare(sql);return {first:async()=>s.get(...args)||null,all:async()=>({results:s.all(...args)}),run:async()=>({meta:{changes:Number(s.run(...args).changes)}})}}}},async batch(ops){sqlite.exec('BEGIN');try{const rs=[];for(const op of ops)rs.push(await op.run());sqlite.exec('COMMIT');return rs}catch(e){sqlite.exec('ROLLBACK');throw e}}};
  return {ACCOUNT_MODE:'pilot',PILOT_OWNER_KEY:'a'.repeat(64),DB,sqlite};
 }
 const origin='https://pilot.example';
