@@ -1,0 +1,139 @@
+import {recordAccountActivity,activityReport} from './activity.mjs';
+const enc=new TextEncoder();
+const now=()=>Math.floor(Date.now()/1000);
+const hex=x=>Array.from(new Uint8Array(x),v=>v.toString(16).padStart(2,'0')).join('');
+const random=()=>hex(crypto.getRandomValues(new Uint8Array(32)));
+const digest=async s=>hex(await crypto.subtle.digest('SHA-256',enc.encode(s)));
+const valid=x=>typeof x==='string'&&/^[a-f0-9]{64}$/.test(x);
+const plans=Object.freeze({free:[],pro:['arena.full','logic','export.standard'],creator:['arena.full','logic','export.standard','creator.studio','export.4k','branding'],classroom:['arena.full','logic','export.standard','classroom.roster']});
+const COOKIE='__Host-dsa_pilot';
+const out=(body,status=200,headers={})=>new Response(JSON.stringify(body),{status,headers:{'Content-Type':'application/json','Cache-Control':'no-store','X-Content-Type-Options':'nosniff',...headers}});
+const fail=(status,message)=>{throw Object.assign(new Error(message),{status});};
+const ready=e=>e.ACCOUNT_MODE==='pilot'&&!!e.DB&&valid(e.PILOT_OWNER_KEY);
+const q=(e,s,...args)=>e.DB.prepare(s).bind(...args);
+const first=(e,s,...args)=>q(e,s,...args).first();
+const run=(e,s,...args)=>q(e,s,...args).run();
+const all=async(e,s,...args)=>(await q(e,s,...args).all()).results;
+const cookie=(value,age)=>COOKIE+'='+value+'; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age='+age;
+async function input(req){
+ if(!/^application\/json(?:;|$)/i.test(req.headers.get('content-type')||''))fail(415,'JSON required');
+ const s=await req.text();if(s.length>4096)fail(413,'Request too large');let v;try{v=JSON.parse(s)}catch{fail(400,'Invalid JSON')}
+ if(!v||typeof v!=='object'||Array.isArray(v))fail(400,'JSON object required');return v;
+}
+async function throttle(req,e,name){
+ const period=Math.floor(now()/600),ip=req.headers.get('cf-connecting-ip')||'unknown';
+ const bucket=await digest(e.PILOT_OWNER_KEY+':'+name+':'+ip+':'+period);
+ const r=await first(e,'INSERT INTO pilot_rate(bucket,count,expires_at) VALUES(?,1,?) ON CONFLICT(bucket) DO UPDATE SET count=count+1 RETURNING count',bucket,(period+1)*600);
+ if(r.count>15)fail(429,'Too many attempts. Try again later.');
+}
+async function issue(e,account,role){
+ const t=random(),age=role==='owner'?3600:86400;
+ await run(e,'INSERT INTO pilot_sessions(id,account_id,role,expires_at) VALUES(?,?,?,?)',await digest(t),account,role,now()+age);
+ return cookie(t,age);
+}
+async function session(req,e){
+ const raw=(req.headers.get('cookie')||'').match(/(?:^|;\s*)__Host-dsa_pilot=([a-f0-9]{64})(?:;|$)/)?.[1];
+ if(!raw)fail(401,'Sign in first.');
+ const s=await first(e,'SELECT * FROM pilot_sessions WHERE id=? AND expires_at>?',await digest(raw),now());
+ if(!s)fail(401,'Session expired.');
+ if(s.role==='account'){
+  const a=await first(e,'SELECT id,label,kind,plan,plan_expires,disabled FROM pilot_accounts WHERE id=?',s.account_id);
+  if(!a||a.disabled)fail(403,'Account disabled.');s.account=a;
+ }
+ return s;
+}
+async function entitlement(e,a){
+ let plan='free',expires=0;
+ if(a.kind==='student'){
+  const t=await first(e,"SELECT a.plan_expires FROM pilot_seats s JOIN pilot_accounts a ON a.id=s.teacher_id WHERE s.student_id=? AND s.active=1 AND a.disabled=0 AND a.plan='classroom' AND a.plan_expires>?",a.id,now());
+  if(t){plan='pro';expires=t.plan_expires;}
+ }else if(a.plan_expires>now()&&Object.hasOwn(plans,a.plan)){plan=a.plan;expires=a.plan_expires;}
+ return {plan,expires,features:plans[plan],mode:'pilot'};
+}
+function label(v){if(typeof v!=='string'||!v.trim()||v.trim().length>60)fail(400,'Enter a short alias (1–60 characters).');return v.trim();}
+async function invite(e,name,actor,teacherId=null){
+ const id=random(),code=random(),created=now();
+ const ops=[q(e,'INSERT INTO pilot_accounts(id,label,kind,invite_hash,invite_expires,created_at) VALUES(?,?,?,?,?,?)',id,label(name),teacherId?'student':'customer',await digest(code),created+86400,created)];
+ if(teacherId)ops.push(q(e,'INSERT INTO pilot_seats(teacher_id,student_id,created_at) VALUES(?,?,?)',teacherId,id,created));
+ ops.push(q(e,'INSERT INTO pilot_audit(actor,action,target,created_at) VALUES(?,?,?,?)',actor,teacherId?'student.invite':'account.invite',id,created));
+ try{await e.DB.batch(ops)}catch(err){if(String(err).includes('SEAT_LIMIT_40'))fail(409,'Classroom capacity reached: 40 seats.');if(String(err).includes('CLASSROOM_INACTIVE'))fail(403,'Classroom inactive.');throw err;}
+ return {id,inviteCode:code,expires:created+86400};
+}
+async function route(req,e){
+ const u=new URL(req.url),p=u.pathname.slice('/api/accounts/'.length),m=req.method;
+ if(p==='config'&&m==='GET')return out({enabled:ready(e),mode:ready(e)?'pilot':'disabled'});
+ if(!ready(e))fail(503,'Pilot accounts not configured.');
+ if(!['GET','POST'].includes(m))fail(405,'Method not allowed.');
+ if(m==='POST'&&req.headers.get('origin')!==u.origin)fail(403,'Same-origin request required.');
+ if(p==='owner/login'&&m==='POST'){
+  await throttle(req,e,'owner');const v=await input(req);
+  if(!valid(v.code)||await digest(v.code)!==await digest(e.PILOT_OWNER_KEY))fail(401,'Invalid credentials.');
+  return out({role:'owner'},200,{'Set-Cookie':await issue(e,null,'owner')});
+ }
+ if(p==='redeem'&&m==='POST'){
+  await throttle(req,e,'redeem');const v=await input(req);if(!valid(v.code))fail(401,'Invalid or expired invitation.');
+  const key=random(),a=await first(e,'UPDATE pilot_accounts SET login_hash=?,invite_hash=NULL,invite_expires=NULL WHERE invite_hash=? AND invite_expires>? AND login_hash IS NULL AND disabled=0 RETURNING id',await digest(key),await digest(v.code),now());
+  if(!a)fail(401,'Invalid or expired invitation.');
+  const sessionCookie=await issue(e,a.id,'account');
+  await recordAccountActivity(e,a.id,'account.redeem').catch(()=>{});
+  return out({loginKey:key,role:'account'},200,{'Set-Cookie':sessionCookie});
+ }
+ if(p==='login'&&m==='POST'){
+  await throttle(req,e,'login');const v=await input(req);if(!valid(v.code))fail(401,'Invalid credentials.');
+  const a=await first(e,'SELECT id FROM pilot_accounts WHERE login_hash=? AND disabled=0',await digest(v.code));
+  if(!a)fail(401,'Invalid credentials.');
+  const sessionCookie=await issue(e,a.id,'account');
+  await recordAccountActivity(e,a.id,'account.login').catch(()=>{});
+  return out({role:'account'},200,{'Set-Cookie':sessionCookie});
+ }
+ const s=await session(req,e);
+ if(p==='logout'&&m==='POST'){await run(e,'DELETE FROM pilot_sessions WHERE id=?',s.id);return out({ok:true},200,{'Set-Cookie':cookie('',0)});}
+ if(p==='me'&&m==='GET')return out(s.role==='owner'?{role:'owner',mode:'pilot'}:{role:'account',account:{id:s.account.id,label:s.account.label,kind:s.account.kind},entitlement:await entitlement(e,s.account)});
+ if(p==='feature'&&m==='GET'){if(s.role!=='account'||!(await entitlement(e,s.account)).features.includes(u.searchParams.get('name')))fail(403,'Feature not included in active pilot access.');return out({allowed:true,mode:'pilot'});}
+ if(p.startsWith('owner/')){
+  if(s.role!=='owner')fail(403,'Owner access required.');
+  if(p==='owner/invite'&&m==='POST'){const v=await input(req);return out(await invite(e,v.label,'owner'),201);}
+  if(p==='owner/grant'&&m==='POST'){
+   const v=await input(req);if(!valid(v.id)||!Object.hasOwn(plans,v.plan)||!Number.isInteger(v.days)||v.days<1||v.days>90)fail(400,'Invalid pilot grant (1–90 days).');
+   const expiry=v.plan==='free'?0:now()+v.days*86400;
+   const r=await e.DB.batch([q(e,"UPDATE pilot_accounts SET plan=?,plan_expires=? WHERE id=? AND kind='customer' AND disabled=0",v.plan,expiry,v.id),q(e,"INSERT INTO pilot_audit(actor,action,target,created_at) SELECT 'owner',?,id,? FROM pilot_accounts WHERE id=? AND kind='customer' AND disabled=0",'pilot.grant.'+v.plan,now(),v.id)]);
+   if(r[0].meta.changes!==1)fail(404,'Customer account not found.');return out({ok:true,plan:v.plan,expires:expiry,mode:'pilot'});
+  }
+  if(p==='owner/revoke'&&m==='POST'){
+   const v=await input(req);if(!valid(v.id))fail(400,'Invalid account.');
+   const r=await e.DB.batch([q(e,"UPDATE pilot_accounts SET disabled=1,plan='free',plan_expires=0,invite_hash=NULL,login_hash=NULL WHERE id=? AND disabled=0",v.id),q(e,'DELETE FROM pilot_sessions WHERE account_id=?',v.id),q(e,'UPDATE pilot_seats SET active=0 WHERE student_id=? AND active=1',v.id),q(e,"INSERT INTO pilot_audit(actor,action,target,created_at) SELECT 'owner','account.revoke',id,? FROM pilot_accounts WHERE id=?",now(),v.id)]);
+   if(r[0].meta.changes!==1)fail(404,'Active account not found.');return out({ok:true});
+  }
+  if(p==='owner/database-check'&&m==='POST'){
+   const required=['pilot_accounts','pilot_sessions','pilot_seats','pilot_audit','pilot_rate','pilot_activity'];
+   const tables=await all(e,"SELECT name FROM sqlite_master WHERE type='table'");
+   const triggers=await all(e,"SELECT name FROM sqlite_master WHERE type='trigger'");
+   const missing=required.filter(n=>!tables.some(t=>t.name===n));
+   const missingTriggers=['pilot_seat_insert_guard','pilot_seat_update_guard'].filter(n=>!triggers.some(t=>t.name===n));
+   if(missing.length||missingTriggers.length)return out({ok:false,missing,missingTriggers},409);
+   const key='health:'+random();
+   const result=await e.DB.batch([q(e,'INSERT INTO pilot_rate(bucket,count,expires_at) VALUES(?,1,?)',key,now()+60),q(e,'SELECT count FROM pilot_rate WHERE bucket=?',key),q(e,'DELETE FROM pilot_rate WHERE bucket=?',key)]);
+   const ok=result[0].meta.changes===1&&Number(result[1].results?.[0]?.count)===1&&result[2].meta.changes===1;
+   return out({ok,requiredTables:required.length,seatTriggers:2,readWrite:ok,checkedAt:now()},ok?200:503);
+  }
+  if(p==='owner/activity'&&m==='GET')return out(await activityReport(e,Number(u.searchParams.get('days'))));
+  if(p==='owner/summary'&&m==='GET'){
+   const stats=await first(e,"SELECT COUNT(*) AS accounts, SUM(CASE WHEN disabled=0 AND login_hash IS NOT NULL THEN 1 ELSE 0 END) AS redeemed, SUM(CASE WHEN disabled=0 AND plan<>'free' AND plan_expires>? THEN 1 ELSE 0 END) AS active_grants, SUM(CASE WHEN disabled=0 AND plan='classroom' AND plan_expires>? THEN 1 ELSE 0 END) AS classrooms FROM pilot_accounts",now(),now());
+   const seats=await first(e,"SELECT COUNT(*) AS seats FROM pilot_seats s JOIN pilot_accounts a ON a.id=s.teacher_id WHERE s.active=1 AND a.disabled=0 AND a.plan='classroom' AND a.plan_expires>?",now());
+   return out({stats:{...stats,...seats},accounts:await all(e,'SELECT id,label,kind,plan,plan_expires,disabled,created_at,CASE WHEN login_hash IS NULL THEN 0 ELSE 1 END AS redeemed,(SELECT MAX(ts) FROM pilot_activity WHERE account_id=pilot_accounts.id) AS last_login FROM pilot_accounts ORDER BY created_at DESC,id LIMIT 100'),audit:await all(e,'SELECT actor,action,target,created_at FROM pilot_audit ORDER BY id DESC LIMIT 30'),mode:'pilot',billing:'not connected'});
+  }
+ }
+ if(p.startsWith('classroom/')){
+  if(s.role!=='account'||s.account.kind!=='customer'||(await entitlement(e,s.account)).plan!=='classroom')fail(403,'Active Classroom pilot required.');
+  const id=s.account.id;
+  if(p==='classroom/roster'&&m==='GET'){const students=await all(e,'SELECT a.id,a.label,a.disabled,CASE WHEN a.login_hash IS NULL THEN 0 ELSE 1 END AS redeemed FROM pilot_seats s JOIN pilot_accounts a ON a.id=s.student_id WHERE s.teacher_id=? AND s.active=1 ORDER BY s.created_at,a.id',id);return out({capacity:40,used:students.length,students});}
+  if(p==='classroom/invite'&&m==='POST'){const v=await input(req);return out(await invite(e,v.label,id,id),201);}
+  if(p==='classroom/remove'&&m==='POST'){
+   const v=await input(req);if(!valid(v.id))fail(400,'Invalid student.');
+   const r=await e.DB.batch([q(e,'UPDATE pilot_seats SET active=0 WHERE teacher_id=? AND student_id=? AND active=1',id,v.id),q(e,"INSERT INTO pilot_audit(actor,action,target,created_at) SELECT ?,'seat.remove',student_id,? FROM pilot_seats WHERE teacher_id=? AND student_id=? AND active=0",id,now(),id,v.id)]);
+   if(r[0].meta.changes!==1)fail(404,'Active student not found.');return out({ok:true});
+  }
+ }
+ fail(404,'Unknown account route.');
+}
+export async function accountFetch(req,e){try{return await route(req,e)}catch(err){return out({error:err.status?err.message:'Pilot service unavailable.'},err.status||500)}}

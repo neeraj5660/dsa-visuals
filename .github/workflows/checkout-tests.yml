@@ -1,17 +1,38 @@
-name: Validate checkout
+name: Validate checkout and accounts
 on:
   pull_request:
     branches: [main]
   push:
-    branches: [main, feature/razorpay-test-subscriptions]
+    branches: [main, feature/razorpay-test-subscriptions, feature/nonpayment-pilot-accounts]
 permissions:
   contents: read
 jobs:
   test:
     runs-on: ubuntu-latest
+    outputs:
+      diagnostic: ${{ steps.tests.outputs.diagnostic }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: npm test
+      - name: Run npm test
+        id: tests
+        shell: bash
+        run: |
+          set +e
+          npm test > test-output.txt 2>&1
+          result=$?
+          cat test-output.txt
+          if [ "$result" != 0 ]; then
+            diagnostic=$(grep -E 'not ok|Error:|AssertionError|actual:|expected:|ERR_' test-output.txt | head -8 | tr '\n' ' ' | cut -c1-220)
+            echo "diagnostic=${diagnostic:-Test command failed}" >> "$GITHUB_OUTPUT"
+          fi
+          exit "$result"
+  diagnostic:
+    needs: test
+    if: ${{ always() && needs.test.result == 'failure' }}
+    name: "Test failure: ${{ needs.test.outputs.diagnostic }}"
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "Inspect the test job log for the full failure."
