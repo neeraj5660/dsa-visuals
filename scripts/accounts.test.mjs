@@ -56,3 +56,47 @@ test('activity consent, duplicate-event rejection, IST dates and owner-only repo
 });
 
 test('owner database health check verifies schema, read/write/delete and blocks non-owners',async()=>{const e=env();const o=await call(e,'owner/login',{code:e.PILOT_OWNER_KEY});const v=await call(e,'owner/database-check',{},o.cookie);assert.equal(v.status,200);assert.equal(v.data.ok,true);assert.equal(v.data.requiredTables,6);assert.equal(e.sqlite.prepare("SELECT COUNT(*) AS n FROM pilot_rate WHERE bucket LIKE 'health:%'").get().n,0);assert.equal((await call(e,'owner/database-check',{})).status,401);const a=await call(e,'owner/invite',{label:'Learner'},o.cookie);const u=await call(e,'redeem',{code:a.data.inviteCode});assert.equal((await call(e,'owner/database-check',{},u.cookie)).status,403);});
+
+test('owner testing requires owner session, deduplicates and isolates events',async()=>{
+ const e=env(),id='f'.repeat(64);
+ const o=await call(e,'owner/login',{code:e.PILOT_OWNER_KEY});
+ const invite=await call(e,'owner/invite',{label:'Learner'},o.cookie);
+ const user=await call(e,'redeem',{code:invite.data.inviteCode});
+ assert.equal((await call(e,'owner/test')).status,401);
+ assert.equal((await call(e,'owner/test',undefined,user.cookie)).status,403);
+ assert.equal((await call(e,'owner/test',{event:'sort.start',id},user.cookie)).status,403);
+ assert.equal((await call(e,'owner/test',{event:'sort.start',id},o.cookie,'https://evil.example')).status,403);
+ assert.equal((await call(e,'owner/test',undefined,o.cookie)).data.allowed,true);
+ assert.equal((await call(e,'owner/test',{event:'sort.complete',id},o.cookie)).status,409);
+ assert.equal((await call(e,'owner/test',{event:'sort.start',id},o.cookie)).status,200);
+ assert.equal((await call(e,'owner/test',{event:'sort.start',id},o.cookie)).status,200);
+ assert.equal((await call(e,'owner/test',{event:'sort.complete',id},o.cookie)).status,200);
+ assert.equal((await call(e,'owner/test',{event:'sort.complete',id},o.cookie)).status,200);
+ assert.equal((await call(e,'owner/test',{event:'math.complete',id},o.cookie)).status,409);
+ const report=await call(e,'owner/test-report?days=1',undefined,o.cookie);
+ assert.equal(report.data.totals['sort.start'],1);assert.equal(report.data.totals['sort.complete'],1);
+ const publicReport=await call(e,'owner/activity?days=1',undefined,o.cookie);
+ assert.equal(publicReport.data.totals.sort_starts,0);assert.equal(publicReport.data.totals.sort_completions,0);
+ const summary=await call(e,'owner/summary',undefined,o.cookie);
+ assert.ok(summary.data.audit.every(x=>!x.action.startsWith('owner.test.')));
+ await call(e,'logout',{},o.cookie);assert.equal((await call(e,'owner/test',{event:'sort.start',id},o.cookie)).status,401);
+});
+test('owner customer search, pagination, status filters, history and previous periods',async()=>{
+ const e=env(),o=await call(e,'owner/login',{code:e.PILOT_OWNER_KEY});
+ const invite=await call(e,'owner/invite',{label:'Learner A'},o.cookie);
+ const user=await call(e,'redeem',{code:invite.data.inviteCode});
+ await call(e,'owner/grant',{id:invite.data.id,plan:'pro',days:7},o.cookie);
+ for(let i=0;i<26;i++)await call(e,'owner/invite',{label:'Pending '+i},o.cookie);
+ const page=await call(e,'owner/customers?state=invited&page=1',undefined,o.cookie);
+ assert.equal(page.status,200);assert.equal(page.data.total,26);assert.equal(page.data.accounts.length,25);
+ const page2=await call(e,'owner/customers?state=invited&page=2',undefined,o.cookie);assert.equal(page2.data.accounts.length,1);
+ const filtered=await call(e,'owner/customers?q=learner&plan=pro&state=active',undefined,o.cookie);
+ assert.equal(filtered.data.total,1);assert.equal(filtered.data.accounts[0].id,invite.data.id);
+ const detail=await call(e,'owner/customer-activity?id='+invite.data.id,undefined,o.cookie);
+ assert.equal(detail.status,200);assert.equal(detail.data.events[0].event,'account.redeem');assert.ok(detail.data.audit.some(x=>x.action==='pilot.grant.pro'));
+ assert.equal((await call(e,'owner/customers',undefined,user.cookie)).status,403);
+ assert.equal((await call(e,'owner/customer-activity?id='+invite.data.id,undefined,user.cookie)).status,403);
+ const prev=await call(e,'owner/activity?days=7&previous=1',undefined,o.cookie);
+ const current=await call(e,'owner/activity?days=7',undefined,o.cookie);
+ assert.equal(prev.data.daily.length,7);assert.ok(prev.data.end<current.data.start);assert.equal(prev.data.totals.registrations,0);
+});
