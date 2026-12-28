@@ -4,9 +4,9 @@
   "private": true,
   "description": "Private source repository for the DSA Visuals public demo.",
   "scripts": {
-    "build": "node scripts/verify-purchase.mjs",
+    "build": "node scripts/verify-purchase.mjs && node --test scripts/checkout.test.mjs",
     "deploy": "wrangler deploy",
-    "test": "node scripts/verify-purchase.mjs"
+    "test": "node scripts/verify-purchase.mjs && node --test scripts/checkout.test.mjs"
   },
   "devDependencies": {
     "wrangler": "^4.0.0"

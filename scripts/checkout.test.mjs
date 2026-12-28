@@ -1,0 +1,11 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {createHmac,webcrypto} from 'node:crypto';
+import worker,{ready,signed,PLANS} from '../src/worker.mjs';
+if(!globalThis.crypto)globalThis.crypto=webcrypto;
+const env={CHECKOUT_MODE:'test',RAZORPAY_KEY_ID:'rzp_test_dummy',RAZORPAY_KEY_SECRET:'test-secret',RAZORPAY_WEBHOOK_SECRET:'webhook-secret',TEST_ACCESS_CODE:'abcdefghijklmnopqrstuvwxyz123456',DB:{},RAZORPAY_PRO_PLAN_ID:'plan_pro',RAZORPAY_CREATOR_PLAN_ID:'plan_creator',RAZORPAY_CLASSROOM_PLAN_ID:'plan_classroom'};
+test('checkout fails closed by default and rejects live credentials',()=>{assert.equal(ready({}),false);assert.equal(ready({...env,RAZORPAY_KEY_ID:'rzp_live_dummy'}),false);assert.equal(ready({...env,CHECKOUT_MODE:'live'}),false);assert.equal(ready(env),true);assert.deepEqual(Object.values(PLANS).map(p=>p.amount),[29900,79900,249900]);});
+test('HMAC verification rejects tampering',async()=>{const s=createHmac('sha256','key').update('pay_x|sub_y').digest('hex');assert.equal(await signed('key','pay_x|sub_y',s),true);assert.equal(await signed('key','pay_x|sub_z',s),false);assert.equal(await signed('key','pay_x|sub_y','invalid'),false);});
+test('disabled API cannot create payments',async()=>{const r=await worker.fetch(new Request('https://test.example/api/checkout/subscription',{method:'POST'}),{});assert.equal(r.status,503);});
+test('unauthenticated and cross-origin requests blocked',async()=>{const r=await worker.fetch(new Request('https://test.example/api/checkout/status?plan=pro'),env);assert.equal(r.status,401);const x=await worker.fetch(new Request('https://test.example/api/checkout/subscription',{method:'POST',headers:{origin:'https://evil.example'}}),env);assert.equal(x.status,403);});
+test('invalid webhook rejected',async()=>{const r=await worker.fetch(new Request('https://test.example/api/razorpay/webhook',{method:'POST',body:'{}',headers:{'x-razorpay-signature':'bad'}}),env);assert.equal(r.status,401);});

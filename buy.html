@@ -49,7 +49,7 @@
     <header>
       <p class="kicker">Purchase selection</p>
       <h1>Buy DSA Visuals</h1>
-      <p class="lead">Review the selected subscription. This page now receives paid-plan selections correctly; secure payment processing will activate after the payment provider is configured.</p>
+      <p class="lead">Review the selected subscription. Secure checkout is being tested. Live payments and paid-feature activation are not yet available.</p>
       <nav class="actions" aria-label="Purchase navigation">
         <a class="button" href="plans.html">Compare all plans</a>
         <a class="button" href="./">Open free demo</a>
@@ -79,7 +79,7 @@
 
       <aside class="notice">
         <h2>Payment safety</h2>
-        <p>This static page does not request or store card numbers, bank details, passwords, OTPs, or payment credentials.</p>
+        <p>Payment credentials are entered only in Razorpay's checkout. The private test access code is used to authenticate testers.</p>
         <div class="security"><strong>Correct production flow:</strong><br>Plan selection → authenticated account → server-created payment order → provider checkout → verified webhook → server-side plan activation.</div>
         <p>Do not enter payment details anywhere on this site until the secure provider checkout opens.</p>
         <p><a href="about.html">Read about DSA Visuals</a></p>
@@ -135,6 +135,7 @@
         list.appendChild(item);
       }
       document.getElementById('checkoutButton').addEventListener('click', () => {
+        if (typeof window.DSAStartCheckout === 'function') return window.DSAStartCheckout();
         const status = document.getElementById('checkoutStatus');
         status.classList.add('error');
         status.textContent = `The ${plan.name} plan is selected correctly, but secure payment is not connected yet. No charge has been made.`;
@@ -142,5 +143,6 @@
       });
     })();
   </script>
+  <script src="checkout-test.js" defer></script>
 </body>
 </html>
