@@ -5,28 +5,68 @@ const displaySecret=(title,key)=>{$('secretTitle').textContent=title;$('secret')
 $('clearSecret').onclick=()=>{$('secret').value='';show('secretBox',false)};
 const row=(parent,text,actions=[])=>{const li=document.createElement('li');li.textContent=text;for(const [name,fn] of actions){const b=document.createElement('button');b.type='button';b.textContent=name;b.style.margin='4px';b.onclick=async()=>{b.disabled=true;try{await fn()}catch(e){say(e.message)}finally{b.disabled=false}};li.append(' ',b)}parent.append(li)};
 const bind=(id,fn)=>{$(id).onsubmit=async e=>{e.preventDefault();const b=$(id).querySelector('button');b.disabled=true;try{await fn()}catch(e){say(e.message)}finally{b.disabled=false}}};
-let activityData=null;
+let activityData=null,activityRequest=0,customerRequest=0,customerPage=1;
+const labels={accounts:'Pilot accounts',redeemed:'Redeemed accounts',active_grants:'Active trial grants',classrooms:'Active classrooms',seats:'Reserved student seats',visitor_days:'Opt-in browser-days',active_accounts:'Signed-in accounts',demo_views:'Demo views',plan_views:'Plan page views',plan_selects:'Plan selections',sort_starts:'Sorting starts',sort_completions:'Sorting completions',math_starts:'Math starts',math_completions:'Math completions',registrations:'New redemptions',logins:'Account sign-ins','sort.start':'Test sorting starts','sort.complete':'Test sorting completions','math.start':'Test math starts','math.complete':'Test math completions'};
+const timeLabel=ts=>new Date(ts*1000).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})+' IST';
+function metric(parent,k,n,previous){
+ const el=document.createElement('div');el.className='metric';
+ const title=document.createElement('span');title.textContent=labels[k]||k.replaceAll('_',' ');
+ const value=document.createElement('strong');value.textContent=Number(n??0).toLocaleString('en-IN');el.append(title,value);
+ if(previous!==undefined){const delta=Number(n||0)-Number(previous||0);const note=document.createElement('small');note.textContent='Previous period: '+Number(previous||0).toLocaleString('en-IN')+' · '+(delta>0?'+':'')+delta;el.append(note)}
+ parent.append(el);
+}
+function trend(rows){
+ const root=$('activityTrend');root.replaceChildren();const max=Math.max(1,...rows.flatMap(r=>[r.sort_completions,r.math_completions]));
+ for(const r of rows){const line=document.createElement('div');line.className='trend-row';const date=document.createElement('span');date.textContent=r.day.slice(5);const pair=document.createElement('div');pair.className='bar-pair';for(const [n,klass] of [[r.sort_completions,''],[r.math_completions,'math']]){const track=document.createElement('div');track.className='bar-track';const bar=document.createElement('span');bar.className='bar-fill '+klass;bar.style.width=(100*n/max)+'%';bar.title=String(n);track.append(bar);pair.append(track)}const totals=document.createElement('span');totals.textContent=r.sort_completions+' / '+r.math_completions;line.append(date,pair,totals);root.append(line)}
+}
+async function customerDetail(id){
+ const v=await api('owner/customer-activity?id='+encodeURIComponent(id));if($('owner').hidden)return;
+ $('customerDetailTitle').textContent=v.account.label+' · activity history';$('customerDetailEvents').replaceChildren();
+ const rows=[...v.events.map(x=>({ts:x.ts,event:x.event})),...v.audit.map(x=>({ts:x.created_at,event:x.action}))].sort((a,b)=>b.ts-a.ts);
+ for(const a of rows)row($('customerDetailEvents'),timeLabel(a.ts)+' · '+a.event);
+ if(!rows.length)row($('customerDetailEvents'),'No recorded activity');show('customerDetail',true);
+}
+async function refreshCustomers(page=1){
+ const request=++customerRequest;
+ const params=new URLSearchParams({q:$('customerSearch').value,kind:$('customerKind').value,plan:$('customerPlan').value,state:$('customerState').value,page:String(page)});
+ const v=await api('owner/customers?'+params.toString());if(request!==customerRequest||$('owner').hidden)return;
+ customerPage=v.page;$('customerPageNote').textContent='Page '+v.page+' · '+v.total+' matching accounts · '+v.definition;
+ $('customerPrevious').disabled=v.page<=1;$('customerNext').disabled=v.page*v.limit>=v.total;
+ $('customers').replaceChildren();
+ for(const a of v.accounts){
+  const state=a.disabled?'disabled':!a.redeemed?'invited':a.plan!=='free'&&a.plan_expires<=Date.now()/1000?'expired':'redeemed';
+  const actions=[['Activity',()=>customerDetail(a.id)]];
+  if(!a.disabled){if(a.kind==='customer')actions.push(['Select for grant',()=>{$('grantId').value=a.id;$('grantId').focus()}]);actions.push(['Revoke',async()=>{if(confirm('Disable this account and revoke access?')){await api('owner/revoke',{id:a.id});await refresh()}}])}
+  row($('customers'),a.label+' · '+a.kind+' · '+a.plan+' · '+state+' · '+(a.last_login?'last sign-in '+timeLabel(a.last_login):'no sign-in recorded')+' · '+a.id,actions);
+ }
+}
+bind('customerSearchForm',()=>refreshCustomers(1));
+$('customerPrevious').onclick=()=>refreshCustomers(Math.max(1,customerPage-1)).catch(e=>say(e.message));
+$('customerNext').onclick=()=>refreshCustomers(customerPage+1).catch(e=>say(e.message));
 $('databaseCheck').onclick=async()=>{const b=$('databaseCheck');b.disabled=true;try{const v=await api('owner/database-check',{});$('databaseStatus').textContent=v.ok?'Verified: '+v.requiredTables+' tables, '+v.seatTriggers+' seat triggers and successful transactional read/write/delete.':'Database verification failed.'}catch(e){$('databaseStatus').textContent=e.message}finally{b.disabled=false}};
 async function refreshActivity(){
- const v=await api('owner/activity?days='+encodeURIComponent($('activityDays').value));activityData=v;
+ const request=++activityRequest,days=encodeURIComponent($('activityDays').value);const [v,previous,tests]=await Promise.all([api('owner/activity?days='+days),api('owner/activity?days='+days+'&previous=1'),api('owner/test-report?days='+days)]);if(request!==activityRequest||$('owner').hidden)return;activityData=v;
  $('activityNote').textContent=v.start+' to '+v.end+' IST · '+v.visitor_definition+' '+v.active_definition;
  $('activityMetrics').replaceChildren();
- for(const [k,n] of Object.entries(v.totals)){const el=document.createElement('div');el.className='metric';el.textContent=k.replaceAll('_',' ')+': '+n;$('activityMetrics').append(el)}
+ for(const [k,n] of Object.entries(v.totals))metric($('activityMetrics'),k,n,previous.totals[k]);trend(v.daily);$('testMetrics').replaceChildren();for(const [k,n] of Object.entries(tests.totals))metric($('testMetrics'),k,n);
  const table=$('activityTable');table.replaceChildren();const fields=['day',...Object.keys(v.totals)];
  const tr=(data,header)=>{const r=document.createElement('tr');for(const item of data){const c=document.createElement(header?'th':'td');c.textContent=item;c.style.cssText='padding:6px;border-bottom:1px solid #ccd7e5;text-align:left;white-space:nowrap';r.append(c)}table.append(r)};
  tr(fields.map(k=>k.replaceAll('_',' ')),true);for(const d of v.daily)tr(fields.map(k=>d[k]),false);
  $('accountActivity').replaceChildren();for(const a of v.recent)row($('accountActivity'),new Date(a.ts*1000).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})+' IST · '+a.label+' · '+a.event);
 }
 bind('activityControls',refreshActivity);
+$('activityDays').onchange=()=>refreshActivity().catch(e=>say(e.message));
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!$('owner').hidden)refreshActivity().catch(e=>say(e.message))});
+setInterval(()=>{if(!document.hidden&&!$('owner').hidden)refreshActivity().catch(e=>say(e.message))},15000);
 $('activityCsv').onclick=()=>{if(!activityData)return;const fields=['day',...Object.keys(activityData.totals)];const csv=[fields.join(','),...activityData.daily.map(r=>fields.map(k=>r[k]).join(','))].join('\n');const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='dsa-activity-'+activityData.end+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
 async function refresh(){
- for(const id of ['account','teacher','owner','logout'])show(id,false);activityData=null;$('databaseStatus').textContent='Not checked in this session.';$('activityMetrics').replaceChildren();$('activityTable').replaceChildren();$('accountActivity').replaceChildren();$('customers').replaceChildren();$('audit').replaceChildren();$('metrics').replaceChildren();$('students').replaceChildren();
+ for(const id of ['account','teacher','owner','logout'])show(id,false);activityRequest++;customerRequest++;activityData=null;show('customerDetail',false);$('customerDetailEvents').replaceChildren();$('testMetrics').replaceChildren();$('activityTrend').replaceChildren();$('databaseStatus').textContent='Not checked in this session.';$('activityMetrics').replaceChildren();$('activityTable').replaceChildren();$('accountActivity').replaceChildren();$('customers').replaceChildren();$('audit').replaceChildren();$('metrics').replaceChildren();$('students').replaceChildren();
  let me;try{me=await api('me')}catch(e){if([401,403].includes(e.status)){show('credentials',true);say('Private pilot sign-in.');return}throw e}
  show('credentials',false);show('logout',true);
  if(me.role==='owner'){
   show('owner',true);const v=await api('owner/summary');await refreshActivity();$('metrics').replaceChildren();
-  for(const [k,n] of Object.entries(v.stats)){const box=document.createElement('div');box.className='metric';box.textContent=k.replaceAll('_',' ')+': '+(n??0);$('metrics').append(box)}
-  $('customers').replaceChildren();for(const a of v.accounts)row($('customers'),a.label+' · '+a.kind+' · '+a.plan+' · '+(a.disabled?'disabled':a.redeemed?'redeemed':'invited')+' · '+(a.last_login?'last sign-in '+new Date(a.last_login*1000).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})+' IST':'no sign-in recorded')+' · '+a.id,a.disabled?[]:[...(a.kind==='customer'?[['Select for grant',()=>{$('grantId').value=a.id;$('grantId').focus()}]]:[]),['Revoke',async()=>{if(confirm('Disable this account and revoke access?')){await api('owner/revoke',{id:a.id});await refresh()}}]]);
+  for(const [k,n] of Object.entries(v.stats))metric($('metrics'),k,n);
+  await refreshCustomers(1);
   $('audit').replaceChildren();for(const a of v.audit)row($('audit'),new Date(a.created_at*1000).toLocaleString()+' · '+a.action+' · '+a.target);
  }else{
   show('account',true);$('accountText').textContent=me.account.label+' · '+me.entitlement.plan+' pilot'+(me.entitlement.expires?' · expires '+new Date(me.entitlement.expires*1000).toLocaleString():'');$('features').textContent='Permissions: '+(me.entitlement.features.join(', ')||'free demo only');
