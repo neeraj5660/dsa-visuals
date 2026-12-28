@@ -29,9 +29,9 @@ export async function telemetry(req,e){
  await q(e,'INSERT OR IGNORE INTO pilot_activity(id,ts,day,visitor_day,event) VALUES(?,?,?,?,?)',id,t,day,visitor,v.event).run();
  return json({accepted:true});
 }
-export async function activityReport(e,days){
+export async function activityReport(e,days,offset=0){
  if(![1,7,30].includes(days))days=7;
- const t=now(),end=istDay(t),start=istDay(t-(days-1)*86400);
+ const t=now()-(offset===1?days*86400:0),end=istDay(t),start=istDay(t-(days-1)*86400);
  const events={'demo_views':'demo.view','plan_views':'plans.view','plan_selects':'plan.select','sort_starts':'sort.start','sort_completions':'sort.complete','math_starts':'math.start','math_completions':'math.complete','registrations':'account.redeem','logins':'account.login'};
  const sums=Object.entries(events).map(([k,v])=>"SUM(CASE WHEN event='"+v+"' THEN 1 ELSE 0 END) AS "+k).join(',');
  const rows=(await q(e,"SELECT day,COUNT(DISTINCT CASE WHEN event IN ('demo.view','plans.view') THEN visitor_day END) AS visitor_days,COUNT(DISTINCT account_id) AS active_accounts,"+sums+" FROM pilot_activity WHERE day BETWEEN ? AND ? GROUP BY day ORDER BY day",start,end).all()).results;

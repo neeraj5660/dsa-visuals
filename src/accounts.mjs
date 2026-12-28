@@ -92,6 +92,49 @@ async function route(req,e){
  if(p==='feature'&&m==='GET'){if(s.role!=='account'||!(await entitlement(e,s.account)).features.includes(u.searchParams.get('name')))fail(403,'Feature not included in active pilot access.');return out({allowed:true,mode:'pilot'});}
  if(p.startsWith('owner/')){
   if(s.role!=='owner')fail(403,'Owner access required.');
+  if(p==='owner/test'&&m==='GET')return out({allowed:true,mode:'owner-test',expires:s.expires_at});
+  if(p==='owner/test'&&m==='POST'){
+   const v=await input(req);
+   if(!valid(v.id)||!['sort.start','sort.complete','math.start','math.complete'].includes(v.event))fail(400,'Invalid owner test event.');
+   const action='owner.test.'+v.event;
+   if(v.event.endsWith('.complete')){
+    const started=await first(e,"SELECT id FROM pilot_audit WHERE actor='owner' AND action=? AND target=?",action.replace('.complete','.start'),v.id);
+    if(!started)fail(409,'Test start not found.');
+   }
+   await run(e,"INSERT INTO pilot_audit(actor,action,target,created_at) SELECT 'owner',?,?,? WHERE NOT EXISTS(SELECT 1 FROM pilot_audit WHERE actor='owner' AND action=? AND target=?)",action,v.id,now(),action,v.id);
+   return out({accepted:true,mode:'owner-test'});
+  }
+  if(p==='owner/test-report'&&m==='GET'){
+   const days=[1,7,30].includes(Number(u.searchParams.get('days')))?Number(u.searchParams.get('days')):7;
+   const end=now(),start=Math.floor((end+19800)/86400)*86400-19800-(days-1)*86400;
+   const counts=await all(e,"SELECT action,COUNT(*) AS n FROM pilot_audit WHERE actor='owner' AND action IN ('owner.test.sort.start','owner.test.sort.complete','owner.test.math.start','owner.test.math.complete') AND created_at>=? AND created_at<=? GROUP BY action",start,end);
+   const totals=Object.fromEntries(['sort.start','sort.complete','math.start','math.complete'].map(k=>[k,Number(counts.find(r=>r.action==='owner.test.'+k)?.n||0)]));
+   return out({totals,days,mode:'owner-test',timezone:'Asia/Kolkata'});
+  }
+  if(p==='owner/customers'&&m==='GET'){
+   const search=(u.searchParams.get('q')||'').trim().slice(0,80),kind=u.searchParams.get('kind')||'all',plan=u.searchParams.get('plan')||'all',state=u.searchParams.get('state')||'all';
+   if(!['all','customer','student'].includes(kind)||!['all','free','pro','creator','classroom'].includes(plan)||!['all','invited','active','expired','disabled'].includes(state))fail(400,'Invalid filters.');
+   const page=Math.min(10000,Math.max(1,parseInt(u.searchParams.get('page')||'1',10)||1)),limit=25,t=now();
+   const conditions=[],args=[];
+   if(search){conditions.push("(instr(lower(label),lower(?))>0 OR instr(id,?)>0)");args.push(search,search)}
+   if(kind!=='all'){conditions.push('kind=?');args.push(kind)}
+   if(plan!=='all'){conditions.push('plan=?');args.push(plan)}
+   if(state==='disabled')conditions.push('disabled=1');
+   if(state==='invited')conditions.push('disabled=0 AND login_hash IS NULL');
+   if(state==='active')conditions.push("disabled=0 AND login_hash IS NOT NULL AND (plan='free' OR plan_expires>?)"),args.push(t);
+   if(state==='expired')conditions.push("disabled=0 AND login_hash IS NOT NULL AND plan<>'free' AND plan_expires<=?"),args.push(t);
+   const where=conditions.length?' WHERE '+conditions.join(' AND '):'';
+   const count=await first(e,'SELECT COUNT(*) AS n FROM pilot_accounts'+where,...args);
+   const accounts=await all(e,"SELECT id,label,kind,plan,plan_expires,disabled,created_at,CASE WHEN login_hash IS NULL THEN 0 ELSE 1 END AS redeemed,(SELECT MAX(ts) FROM pilot_activity WHERE account_id=pilot_accounts.id) AS last_login FROM pilot_accounts"+where+' ORDER BY created_at DESC,id LIMIT ? OFFSET ?',...args,limit,(page-1)*limit);
+   return out({accounts,total:Number(count.n),page,limit,definition:'Stored pilot plans; student inherited access is separate.'});
+  }
+  if(p==='owner/customer-activity'&&m==='GET'){
+   const id=u.searchParams.get('id');if(!valid(id))fail(400,'Invalid account.');
+   const a=await first(e,'SELECT id,label,kind,plan,plan_expires,disabled,created_at FROM pilot_accounts WHERE id=?',id);if(!a)fail(404,'Account not found.');
+   const events=await all(e,'SELECT ts,event FROM pilot_activity WHERE account_id=? ORDER BY ts DESC,id LIMIT 100',id);
+   const audit=await all(e,"SELECT action,created_at FROM pilot_audit WHERE target=? AND action NOT LIKE 'owner.test.%' ORDER BY id DESC LIMIT 100",id);
+   return out({account:a,events,audit,definition:'Account sign-in/redemption and administrative actions only; anonymous demo activity is not linked to identities.'});
+  }
   if(p==='owner/invite'&&m==='POST'){const v=await input(req);return out(await invite(e,v.label,'owner'),201);}
   if(p==='owner/grant'&&m==='POST'){
    const v=await input(req);if(!valid(v.id)||!Object.hasOwn(plans,v.plan)||!Number.isInteger(v.days)||v.days<1||v.days>90)fail(400,'Invalid pilot grant (1–90 days).');
@@ -116,11 +159,11 @@ async function route(req,e){
    const ok=result[0].meta.changes===1&&Number(result[1].results?.[0]?.count)===1&&result[2].meta.changes===1;
    return out({ok,requiredTables:required.length,seatTriggers:2,readWrite:ok,checkedAt:now()},ok?200:503);
   }
-  if(p==='owner/activity'&&m==='GET')return out(await activityReport(e,Number(u.searchParams.get('days'))));
+  if(p==='owner/activity'&&m==='GET')return out(await activityReport(e,Number(u.searchParams.get('days')),u.searchParams.get('previous')==='1'?1:0));
   if(p==='owner/summary'&&m==='GET'){
    const stats=await first(e,"SELECT COUNT(*) AS accounts, SUM(CASE WHEN disabled=0 AND login_hash IS NOT NULL THEN 1 ELSE 0 END) AS redeemed, SUM(CASE WHEN disabled=0 AND plan<>'free' AND plan_expires>? THEN 1 ELSE 0 END) AS active_grants, SUM(CASE WHEN disabled=0 AND plan='classroom' AND plan_expires>? THEN 1 ELSE 0 END) AS classrooms FROM pilot_accounts",now(),now());
    const seats=await first(e,"SELECT COUNT(*) AS seats FROM pilot_seats s JOIN pilot_accounts a ON a.id=s.teacher_id WHERE s.active=1 AND a.disabled=0 AND a.plan='classroom' AND a.plan_expires>?",now());
-   return out({stats:{...stats,...seats},accounts:await all(e,'SELECT id,label,kind,plan,plan_expires,disabled,created_at,CASE WHEN login_hash IS NULL THEN 0 ELSE 1 END AS redeemed,(SELECT MAX(ts) FROM pilot_activity WHERE account_id=pilot_accounts.id) AS last_login FROM pilot_accounts ORDER BY created_at DESC,id LIMIT 100'),audit:await all(e,'SELECT actor,action,target,created_at FROM pilot_audit ORDER BY id DESC LIMIT 30'),mode:'pilot',billing:'not connected'});
+   return out({stats:{...stats,...seats},accounts:await all(e,'SELECT id,label,kind,plan,plan_expires,disabled,created_at,CASE WHEN login_hash IS NULL THEN 0 ELSE 1 END AS redeemed,(SELECT MAX(ts) FROM pilot_activity WHERE account_id=pilot_accounts.id) AS last_login FROM pilot_accounts ORDER BY created_at DESC,id LIMIT 100'),audit:await all(e,'SELECT actor,action,target,created_at FROM pilot_audit WHERE action NOT LIKE 'owner.test.%' ORDER BY id DESC LIMIT 30'),mode:'pilot',billing:'not connected'});
   }
  }
  if(p.startsWith('classroom/')){
