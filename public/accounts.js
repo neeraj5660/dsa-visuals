@@ -5,14 +5,27 @@ const displaySecret=(title,key)=>{$('secretTitle').textContent=title;$('secret')
 $('clearSecret').onclick=()=>{$('secret').value='';show('secretBox',false)};
 const row=(parent,text,actions=[])=>{const li=document.createElement('li');li.textContent=text;for(const [name,fn] of actions){const b=document.createElement('button');b.type='button';b.textContent=name;b.style.margin='4px';b.onclick=async()=>{b.disabled=true;try{await fn()}catch(e){say(e.message)}finally{b.disabled=false}};li.append(' ',b)}parent.append(li)};
 const bind=(id,fn)=>{$(id).onsubmit=async e=>{e.preventDefault();const b=$(id).querySelector('button');b.disabled=true;try{await fn()}catch(e){say(e.message)}finally{b.disabled=false}}};
+let activityData=null;
+async function refreshActivity(){
+ const v=await api('owner/activity?days='+encodeURIComponent($('activityDays').value));activityData=v;
+ $('activityNote').textContent=v.start+' to '+v.end+' IST · '+v.visitor_definition+' '+v.active_definition;
+ $('activityMetrics').replaceChildren();
+ for(const [k,n] of Object.entries(v.totals)){const el=document.createElement('div');el.className='metric';el.textContent=k.replaceAll('_',' ')+': '+n;$('activityMetrics').append(el)}
+ const table=$('activityTable');table.replaceChildren();const fields=['day',...Object.keys(v.totals)];
+ const tr=(data,header)=>{const r=document.createElement('tr');for(const item of data){const c=document.createElement(header?'th':'td');c.textContent=item;c.style.cssText='padding:6px;border-bottom:1px solid #ccd7e5;text-align:left;white-space:nowrap';r.append(c)}table.append(r)};
+ tr(fields.map(k=>k.replaceAll('_',' ')),true);for(const d of v.daily)tr(fields.map(k=>d[k]),false);
+ $('accountActivity').replaceChildren();for(const a of v.recent)row($('accountActivity'),new Date(a.ts*1000).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})+' IST · '+a.label+' · '+a.event);
+}
+bind('activityControls',refreshActivity);
+$('activityCsv').onclick=()=>{if(!activityData)return;const fields=['day',...Object.keys(activityData.totals)];const csv=[fields.join(','),...activityData.daily.map(r=>fields.map(k=>r[k]).join(','))].join('\n');const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='dsa-activity-'+activityData.end+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
 async function refresh(){
- for(const id of ['account','teacher','owner','logout'])show(id,false);
+ for(const id of ['account','teacher','owner','logout'])show(id,false);activityData=null;$('activityMetrics').replaceChildren();$('activityTable').replaceChildren();$('accountActivity').replaceChildren();$('customers').replaceChildren();$('audit').replaceChildren();$('metrics').replaceChildren();$('students').replaceChildren();
  let me;try{me=await api('me')}catch(e){if([401,403].includes(e.status)){show('credentials',true);say('Private pilot sign-in.');return}throw e}
  show('credentials',false);show('logout',true);
  if(me.role==='owner'){
-  show('owner',true);const v=await api('owner/summary');$('metrics').replaceChildren();
+  show('owner',true);const v=await api('owner/summary');await refreshActivity();$('metrics').replaceChildren();
   for(const [k,n] of Object.entries(v.stats)){const box=document.createElement('div');box.className='metric';box.textContent=k.replaceAll('_',' ')+': '+(n??0);$('metrics').append(box)}
-  $('customers').replaceChildren();for(const a of v.accounts)row($('customers'),a.label+' · '+a.kind+' · '+a.plan+' · '+(a.disabled?'disabled':a.redeemed?'redeemed':'invited')+' · '+a.id,a.disabled?[]:[...(a.kind==='customer'?[['Select for grant',()=>{$('grantId').value=a.id;$('grantId').focus()}]]:[]),['Revoke',async()=>{if(confirm('Disable this account and revoke access?')){await api('owner/revoke',{id:a.id});await refresh()}}]]);
+  $('customers').replaceChildren();for(const a of v.accounts)row($('customers'),a.label+' · '+a.kind+' · '+a.plan+' · '+(a.disabled?'disabled':a.redeemed?'redeemed':'invited')+' · '+(a.last_login?'last sign-in '+new Date(a.last_login*1000).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})+' IST':'no sign-in recorded')+' · '+a.id,a.disabled?[]:[...(a.kind==='customer'?[['Select for grant',()=>{$('grantId').value=a.id;$('grantId').focus()}]]:[]),['Revoke',async()=>{if(confirm('Disable this account and revoke access?')){await api('owner/revoke',{id:a.id});await refresh()}}]]);
   $('audit').replaceChildren();for(const a of v.audit)row($('audit'),new Date(a.created_at*1000).toLocaleString()+' · '+a.action+' · '+a.target);
  }else{
   show('account',true);$('accountText').textContent=me.account.label+' · '+me.entitlement.plan+' pilot'+(me.entitlement.expires?' · expires '+new Date(me.entitlement.expires*1000).toLocaleString():'');$('features').textContent='Permissions: '+(me.entitlement.features.join(', ')||'free demo only');
