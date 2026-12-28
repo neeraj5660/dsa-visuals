@@ -38,3 +38,6 @@ Apply 0004 (already provisioned in the pilot) and 0005 in order. The owner datab
 
 ### Premium private download gateway
 The gateway is disabled in production and previews by default. No new D1 migration. For a later authorized rollout, create a private Cloudflare R2 bucket (no public URL or custom domain), upload actual licensed objects at the fixed keys in src/premium.mjs, bind it as PREMIUM_ASSETS in production only and set PREMIUM_MODE to pilot. Never put premium files under public/ or GitHub Pages. Test anonymous, free, Pro, Creator, classroom student, expired and revoked accounts before activating. Each download rechecks current entitlements. The catalog lists candidate pilot items, not confirmed uploaded assets. Downloaded copies cannot be technically recalled or prevented from being copied. This gateway is not a full paid arena or a video rendering service. Checkout remains disabled.
+
+### Creator Studio V7
+STUDIO_MODE is disabled by default. After authorized pilot activation, active Creator accounts may generate bounded server-side swap storyboards and record locally to WebM. Requested 1080p/30 FPS, 8–32 values, 5–30 seconds, three formats. No new migration or R2 needed. No audio, MP4, 4K, math or race export yet. Browser code and downloaded frames are copyable. Verify actual playback and mobile layout before launch. Billing stays disabled.
