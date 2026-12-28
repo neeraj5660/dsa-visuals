@@ -26,9 +26,12 @@ async function throttle(req,e,name){
  const r=await first(e,'INSERT INTO pilot_rate(bucket,count,expires_at) VALUES(?,1,?) ON CONFLICT(bucket) DO UPDATE SET count=count+1 RETURNING count',bucket,(period+1)*600);
  if(r.count>15)fail(429,'Too many attempts. Try again later.');
 }
-async function issue(e,account,role){
- const t=random(),age=role==='owner'?3600:86400;
- await run(e,'INSERT INTO pilot_sessions(id,account_id,role,expires_at) VALUES(?,?,?,?)',await digest(t),account,role,now()+age);
+async function issue(e,account,role,expectedLoginHash=null){
+ const t=random(),age=role==='owner'?3600:86400,tokenHash=await digest(t);
+ if(role==='account'){
+  const result=await run(e,"INSERT INTO pilot_sessions(id,account_id,role,expires_at) SELECT ?,id,'account',? FROM pilot_accounts WHERE id=? AND disabled=0 AND login_hash=?",tokenHash,now()+age,account,expectedLoginHash);
+  if(result.meta.changes!==1)fail(401,'Credentials changed. Sign in again.');
+ }else await run(e,'INSERT INTO pilot_sessions(id,account_id,role,expires_at) VALUES(?,?,?,?)',tokenHash,account,role,now()+age);
  return cookie(t,age);
 }
 async function session(req,e){
@@ -72,17 +75,19 @@ async function route(req,e){
  }
  if(p==='redeem'&&m==='POST'){
   await throttle(req,e,'redeem');const v=await input(req);if(!valid(v.code))fail(401,'Invalid or expired invitation.');
-  const key=random(),a=await first(e,'UPDATE pilot_accounts SET login_hash=?,invite_hash=NULL,invite_expires=NULL WHERE invite_hash=? AND invite_expires>? AND login_hash IS NULL AND disabled=0 RETURNING id',await digest(key),await digest(v.code),now());
+  const key=random(),loginHash=await digest(key),a=await first(e,'UPDATE pilot_accounts SET login_hash=?,invite_hash=NULL,invite_expires=NULL WHERE invite_hash=? AND invite_expires>? AND login_hash IS NULL AND disabled=0 RETURNING id',loginHash,await digest(v.code),now());
   if(!a)fail(401,'Invalid or expired invitation.');
-  const sessionCookie=await issue(e,a.id,'account');
-  await recordAccountActivity(e,a.id,'account.redeem').catch(()=>{});
+  const sessionCookie=await issue(e,a.id,'account',loginHash);
+  // A replacement invitation for a previously redeemed account is a sign-in, not a new registration.
+  const recovery=await first(e,"SELECT id FROM pilot_audit WHERE target=? AND action='account.recover' LIMIT 1",a.id).catch(()=>null);
+  await recordAccountActivity(e,a.id,recovery?'account.login':'account.redeem').catch(()=>{});
   return out({loginKey:key,role:'account'},200,{'Set-Cookie':sessionCookie});
  }
  if(p==='login'&&m==='POST'){
   await throttle(req,e,'login');const v=await input(req);if(!valid(v.code))fail(401,'Invalid credentials.');
-  const a=await first(e,'SELECT id FROM pilot_accounts WHERE login_hash=? AND disabled=0',await digest(v.code));
+  const loginHash=await digest(v.code),a=await first(e,'SELECT id FROM pilot_accounts WHERE login_hash=? AND disabled=0',loginHash);
   if(!a)fail(401,'Invalid credentials.');
-  const sessionCookie=await issue(e,a.id,'account');
+  const sessionCookie=await issue(e,a.id,'account',loginHash);
   await recordAccountActivity(e,a.id,'account.login').catch(()=>{});
   return out({role:'account'},200,{'Set-Cookie':sessionCookie});
  }
@@ -198,6 +203,22 @@ async function route(req,e){
    const r=await e.DB.batch([q(e,"UPDATE pilot_accounts SET plan=?,plan_expires=? WHERE id=? AND kind='customer' AND disabled=0",v.plan,expiry,v.id),q(e,"INSERT INTO pilot_audit(actor,action,target,created_at) SELECT 'owner',?,id,? FROM pilot_accounts WHERE id=? AND kind='customer' AND disabled=0",'pilot.grant.'+v.plan,now(),v.id)]);
    if(r[0].meta.changes!==1)fail(404,'Customer account not found.');return out({ok:true,plan:v.plan,expires:expiry,mode:'pilot'});
   }
+  if(p==='owner/recover'&&m==='POST'){
+   await throttle(req,e,'owner-recovery');
+   const v=await input(req);
+   if(!valid(v.id)||v.confirm!==true)fail(400,'Confirm account recovery and enter a valid account ID.');
+   if(!valid(v.ownerKey)||await digest(v.ownerKey)!==await digest(e.PILOT_OWNER_KEY))fail(403,'Owner key verification failed.');
+   const code=random(),hash=await digest(code),t=now(),expires=t+86400;
+   // Record whether this was a redeemed account before clearing its login hash.
+   // All writes are atomic; prior credentials and sessions are invalidated together.
+   const result=await e.DB.batch([
+    q(e,"INSERT INTO pilot_audit(actor,action,target,created_at) SELECT 'owner',CASE WHEN login_hash IS NOT NULL THEN 'account.recover' ELSE 'account.invite.reissue' END,id,? FROM pilot_accounts WHERE id=? AND disabled=0",t,v.id),
+    q(e,'UPDATE pilot_accounts SET invite_hash=?,invite_expires=?,login_hash=NULL WHERE id=? AND disabled=0',hash,expires,v.id),
+    q(e,'DELETE FROM pilot_sessions WHERE account_id=? AND EXISTS(SELECT 1 FROM pilot_accounts WHERE id=? AND disabled=0)',v.id,v.id)
+   ]);
+   if(result[1].meta.changes!==1)fail(404,'Active account not found.');
+   return out({id:v.id,inviteCode:code,expires,revokedSessions:result[2].meta.changes},201);
+  }
   if(p==='owner/revoke'&&m==='POST'){
    const v=await input(req);if(!valid(v.id))fail(400,'Invalid account.');
    const r=await e.DB.batch([q(e,"UPDATE pilot_accounts SET disabled=1,plan='free',plan_expires=0,invite_hash=NULL,login_hash=NULL WHERE id=? AND disabled=0",v.id),q(e,'DELETE FROM pilot_sessions WHERE account_id=?',v.id),q(e,'UPDATE pilot_seats SET active=0 WHERE student_id=? AND active=1',v.id),q(e,"INSERT INTO pilot_audit(actor,action,target,created_at) SELECT 'owner','account.revoke',id,? FROM pilot_accounts WHERE id=?",now(),v.id)]);
@@ -213,7 +234,9 @@ async function route(req,e){
    const key='health:'+random();
    const result=await e.DB.batch([q(e,'INSERT INTO pilot_rate(bucket,count,expires_at) VALUES(?,1,?)',key,now()+60),q(e,'SELECT count FROM pilot_rate WHERE bucket=?',key),q(e,'DELETE FROM pilot_rate WHERE bucket=?',key)]);
    const ok=result[0].meta.changes===1&&Number(result[1].results?.[0]?.count)===1&&result[2].meta.changes===1;
-   return out({ok,requiredTables:required.length,seatTriggers:2,readWrite:ok,checkedAt:now()},ok?200:503);
+   const optionalTables=['pilot_feature_activity','pilot_support'];
+   const missingOptional=optionalTables.filter(n=>!tables.some(t=>t.name===n));
+   return out({ok,requiredTables:required.length,seatTriggers:2,readWrite:ok,productSupportReady:missingOptional.length===0,missingOptional,checkedAt:now()},ok?200:503);
   }
   if(p==='owner/activity'&&m==='GET')return out(await activityReport(e,Number(u.searchParams.get('days')),u.searchParams.get('previous')==='1'?1:0));
   if(p==='owner/summary'&&m==='GET'){

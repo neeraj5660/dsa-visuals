@@ -36,14 +36,24 @@ async function refreshCustomers(page=1){
  for(const a of v.accounts){
   const state=a.disabled?'disabled':!a.redeemed?'invited':a.plan!=='free'&&a.plan_expires<=Date.now()/1000?'expired':'redeemed';
   const actions=[['Activity',()=>customerDetail(a.id)]];
-  if(!a.disabled){if(a.kind==='customer')actions.push(['Select for grant',()=>{$('grantId').value=a.id;$('grantId').focus()}]);actions.push(['Revoke',async()=>{if(confirm('Disable this account and revoke access?')){await api('owner/revoke',{id:a.id});await refresh()}}])}
+  if(!a.disabled){actions.push(['Recover access',()=>{$('recoveryId').value=a.id;$('recoveryLabel').textContent='Selected: '+a.label;$('recoveryKey').value='';$('recoveryConfirm').checked=false;show('recoveryForm',true);$('recoveryKey').focus()}]);if(a.kind==='customer')actions.push(['Select for grant',()=>{$('grantId').value=a.id;$('grantId').focus()}]);actions.push(['Revoke',async()=>{if(confirm('Disable this account and revoke access?')){await api('owner/revoke',{id:a.id});await refresh()}}])}
   row($('customers'),a.label+' · '+a.kind+' · '+a.plan+' · '+state+' · '+(a.last_login?'last sign-in '+timeLabel(a.last_login):'no sign-in recorded')+' · '+a.id,actions);
  }
 }
+bind('recoveryForm',async()=>{
+ const id=$('recoveryId').value,ownerKey=$('recoveryKey').value.trim(),confirmed=$('recoveryConfirm').checked;
+ $('recoveryKey').value='';
+ if(!confirmed)throw Error('Confirm that the account holder has been verified.');
+ const v=await api('owner/recover',{id,ownerKey,confirm:true});
+ show('recoveryForm',false);$('recoveryConfirm').checked=false;
+ displaySecret('Replacement invitation (24 hours) — share privately:',v.inviteCode);
+ await refreshCustomers(customerPage);say('Replacement invitation created. Previous login key and sessions revoked.');
+});
+$('cancelRecovery').onclick=()=>{$('recoveryKey').value='';$('recoveryId').value='';$('recoveryConfirm').checked=false;show('recoveryForm',false)};
 bind('customerSearchForm',()=>refreshCustomers(1));
 $('customerPrevious').onclick=()=>refreshCustomers(Math.max(1,customerPage-1)).catch(e=>say(e.message));
 $('customerNext').onclick=()=>refreshCustomers(customerPage+1).catch(e=>say(e.message));
-$('databaseCheck').onclick=async()=>{const b=$('databaseCheck');b.disabled=true;try{const v=await api('owner/database-check',{});$('databaseStatus').textContent=v.ok?'Verified: '+v.requiredTables+' tables, '+v.seatTriggers+' seat triggers and successful transactional read/write/delete.':'Database verification failed.'}catch(e){$('databaseStatus').textContent=e.message}finally{b.disabled=false}};
+$('databaseCheck').onclick=async()=>{const b=$('databaseCheck');b.disabled=true;try{const v=await api('owner/database-check',{});$('databaseStatus').textContent=v.ok?'Verified: '+v.requiredTables+' tables, '+v.seatTriggers+' seat triggers and successful transactional read/write/delete. '+(v.productSupportReady?'V3 product and support tables present.':'V3 tables missing: '+(v.missingOptional||[]).join(', ')):'Database verification failed.'}catch(e){$('databaseStatus').textContent=e.message}finally{b.disabled=false}};
 
 let productData=null,supportPage=1,supportRequest=0,auxGeneration=0;
 const featureNames={bubble:'Bubble Sort',merge:'Merge Sort',heap:'Heap Sort',quick:'Quick Sort',factorial:'Factorial',power2:'Power of Two',fibonacci:'Fibonacci',square:'Square'};
@@ -111,6 +121,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!$('owner
 setInterval(()=>{if(!document.hidden&&!$('owner').hidden)refreshActivity().catch(e=>say(e.message))},15000);
 $('activityCsv').onclick=()=>{if(!activityData)return;const fields=['day',...Object.keys(activityData.totals)];const csv=[fields.join(','),...activityData.daily.map(r=>fields.map(k=>r[k]).join(','))].join('\n');const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='dsa-activity-'+activityData.end+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
 async function refresh(){
+ $('cancelRecovery').click();
  auxGeneration++;supportRequest++;productData=null;for(const id of ['myTickets','ownerTickets','ownerClassrooms','ownerRoster','productTable','recentMetrics','sessionMetrics'])$(id).replaceChildren();for(const id of ['mySupportNote','supportNote','classroomNote','ownerRosterTitle','productNote','sessionNote'])$(id).textContent='';show('supportUpdate',false);$('supportReply').value='';$('supportId').value='';$('ticketSubject').value='';$('ticketMessage').value='';for(const id of ['account','teacher','owner','logout','mySupport'])show(id,false);activityRequest++;customerRequest++;activityData=null;show('customerDetail',false);$('customerDetailEvents').replaceChildren();$('testMetrics').replaceChildren();$('activityTrend').replaceChildren();$('databaseStatus').textContent='Not checked in this session.';$('activityMetrics').replaceChildren();$('activityTable').replaceChildren();$('accountActivity').replaceChildren();$('customers').replaceChildren();$('audit').replaceChildren();$('metrics').replaceChildren();$('students').replaceChildren();
  let me;try{me=await api('me')}catch(e){if([401,403].includes(e.status)){show('credentials',true);say('Private pilot sign-in.');return}throw e}
  show('credentials',false);show('logout',true);
