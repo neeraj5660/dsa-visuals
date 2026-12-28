@@ -1,0 +1,181 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="description" content="DSA Visuals — Free Demo lets students compare sorting algorithms side by side and explore mathematical growth functions. Includes two free runs per browser and a preview of Pro, Creator, and Classroom plans.">
+  <meta name="robots" content="index,follow">
+  <meta name="referrer" content="strict-origin-when-cross-origin">
+  <meta name="theme-color" content="#13213c">
+  <link rel="canonical" href="https://neeraj5660.github.io/dsa-visuals/">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="DSA Visuals — Free Demo">
+  <meta property="og:description" content="Compare sorting algorithms and mathematical growth functions through clear, interactive animations. Two free demo runs per browser.">
+  <meta property="og:url" content="https://neeraj5660.github.io/dsa-visuals/">
+  <meta name="twitter:card" content="summary">
+  <meta name="twitter:title" content="DSA Visuals — Free Demo">
+  <meta name="twitter:description" content="Interactive sorting and mathematics visualizations for students, creators, and classrooms.">
+  <title>DSA Visuals — Free Demo</title>
+  <style>
+    :root{color-scheme:light;--navy:#13213c;--ink:#172033;--muted:#5d6879;--paper:#fffdf8;--line:#d6dee8;--blue:#174d82;--green:#16694f}
+    *{box-sizing:border-box}
+    body{margin:0;background:#f6f2e9;color:var(--ink);font:500 16px/1.65 system-ui,-apple-system,"Segoe UI",sans-serif}
+    a{color:var(--blue);font-weight:800}
+    .shell{width:min(1040px,calc(100% - 32px));margin:32px auto}
+    .hero,.card,footer,.noscript-card{background:var(--paper);border:1px solid var(--line);border-radius:20px;box-shadow:0 16px 45px rgba(20,33,58,.08)}
+    .hero{padding:clamp(26px,5vw,54px);background:linear-gradient(135deg,#fffdf8,#eef5fb)}
+    .eyebrow{margin:0 0 8px;color:var(--blue);font-size:13px;font-weight:900;letter-spacing:.08em;text-transform:uppercase}
+    h1{margin:0;font-size:clamp(36px,6vw,68px);line-height:1.02;letter-spacing:-.035em}
+    .lead{max-width:790px;margin:18px 0 0;color:#445268;font-size:clamp(17px,2.2vw,22px)}
+    .actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:24px}
+    .button{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:10px 16px;border:1px solid #bfcbd8;border-radius:12px;background:#fff;text-decoration:none}
+    .button.primary{background:var(--navy);border-color:var(--navy);color:#fff}
+    .grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:16px}
+    .card{padding:24px}
+    .card h2{margin:0 0 10px;font-size:24px}
+    .card h3{margin:18px 0 6px;font-size:17px}
+    .card p{margin:8px 0;color:#49566a}
+    .card ul{margin:10px 0 0;padding-left:22px;color:#3d4a5d}
+    .card li+li{margin-top:7px}
+    .limit{border-left:5px solid #c27a24}
+    .paid{border-left:5px solid var(--green)}
+    footer{margin-top:16px;padding:18px 22px;text-align:center;color:#4c586a;font-size:14px}
+    .loading{margin-top:16px;padding:14px;border:1px dashed #b8c5d4;border-radius:14px;background:#fff;color:#526075;text-align:center}
+    .noscript-card{margin-top:16px;padding:24px;border-color:#c88d3e}
+    @media(max-width:760px){.grid{grid-template-columns:1fr}.shell{width:min(100% - 20px,1040px);margin:10px auto}.hero,.card{border-radius:16px}}
+  </style>
+</head>
+<body>
+  <div class="shell" id="staticOverview">
+    <header class="hero">
+      <p class="eyebrow">Interactive education platform</p>
+      <h1>DSA Visuals — Free Demo</h1>
+      <p class="lead">See how algorithms and mathematical growth functions work through clear, side-by-side animations. Students can compare two or three sorting methods on the same data and watch multiple mathematical functions independently break weighted walls.</p>
+      <nav class="actions" aria-label="Primary links">
+        <a class="button primary" href="#free-demo">Explore the free demo</a>
+        <a class="button" href="plans.html">View paid plans</a>
+        <a class="button" href="about.html">Read the product summary</a>
+      </nav>
+    </header>
+
+    <main id="free-demo" class="grid">
+      <section class="card">
+        <h2>What the demo does</h2>
+        <h3>Sorting Algorithm Arena</h3>
+        <p>Select two or three algorithms—such as Bubble Sort, Merge Sort, Heap Sort, or Quick Sort—and compare them simultaneously on the same input.</p>
+        <ul>
+          <li>Side-by-side animation with a shared data set</li>
+          <li>Adjustable data size, input pattern, seed, and visual rate</li>
+          <li>Clear completion state and performance comparison</li>
+        </ul>
+        <h3>Math Power Arena</h3>
+        <p>Compare two or three mathematical functions using the same value of <em>n</em>. Each function continues until it independently breaks every weighted wall.</p>
+        <ul>
+          <li>Factorial, powers, Fibonacci, square, and related growth functions</li>
+          <li>Independent completion for every selected function</li>
+          <li>Completed lanes stop moving while unfinished lanes continue</li>
+        </ul>
+      </section>
+
+      <section class="card limit">
+        <h2>Two free runs</h2>
+        <p>The public demo includes <strong>two total starts per browser</strong>. A start can be used for either a sorting race or a Math Power race.</p>
+        <ul>
+          <li>Two sorting races, or</li>
+          <li>Two Math Power races, or</li>
+          <li>One sorting race and one Math Power race</li>
+        </ul>
+        <p>After the second run finishes, the demo opens the Plans &amp; Subscription page. The count is stored in browser storage and a same-site cookie.</p>
+      </section>
+
+      <section class="card paid">
+        <h2>What paid access includes</h2>
+        <p>The subscription product is designed for deeper learning, publishing, and classroom use.</p>
+        <ul>
+          <li><strong>Pro:</strong> unlimited arena use, Logic Explorer, pseudocode, quizzes, high-scale tests, saved variations, and standard downloads</li>
+          <li><strong>Creator:</strong> everything in Pro plus Creator Studio, vertical and square formats, custom branding, 4K, and 60 FPS exports</li>
+          <li><strong>Classroom:</strong> teacher workspace, student seats, assignments, reports, and managed educational workflows</li>
+        </ul>
+        <p><a href="plans.html">Open the paid-plan summary</a>. Secure checkout will be connected on the official paid launch.</p>
+      </section>
+
+      <section class="card">
+        <h2>Who it is for</h2>
+        <ul>
+          <li>Students learning data structures and algorithms</li>
+          <li>Teachers explaining complexity and algorithm behaviour</li>
+          <li>Course and video creators producing educational content</li>
+          <li>Anyone comparing mathematical growth patterns visually</li>
+        </ul>
+        <p>For a plain-text overview that works without JavaScript, visit the <a href="about.html">About DSA Visuals page</a>.</p>
+      </section>
+    </main>
+
+    <div class="loading" role="status">Loading the interactive DSA Visuals application…</div>
+
+    <footer>
+      <strong>DSA Visuals — Free Demo</strong> · Interactive algorithm and mathematics learning · © 2026 NG / Neeraj Gandhi · <a href="about.html">About</a> · <a href="plans.html">Plans</a> · <a href="LICENSE.txt">Licence</a>
+    </footer>
+
+    <noscript>
+      <section class="noscript-card">
+        <h2>DSA Visuals works best with JavaScript enabled</h2>
+        <p>DSA Visuals is an interactive education platform for comparing sorting algorithms and mathematical growth functions. The free public demo provides two total runs per browser.</p>
+        <p>The sorting demo compares two or three algorithms on the same input. The Math Power demo compares multiple functions using the same value of <em>n</em>, and each function continues until it independently completes all walls.</p>
+        <p>Paid access is planned to include unlimited use, Logic Explorer, pseudocode and quizzes, larger tests, downloads, Creator Studio, branded video exports, and Classroom tools.</p>
+        <p><a href="about.html">Read the full product summary</a> or <a href="plans.html">view the subscription plans</a>. Interactive animations require JavaScript.</p>
+      </section>
+    </noscript>
+  </div>
+
+  <script>window.__ARENA_PAYLOAD__="";</script>
+  <script src="payload-0.js"></script>
+  <script src="payload-1.js"></script>
+  <script src="payload-2.js"></script>
+  <script src="payload-3.js"></script>
+  <script src="payload-4.js"></script>
+  <script type="module">
+    try {
+      const encoded = window.__ARENA_PAYLOAD__;
+      const bytes = Uint8Array.from(atob(encoded), character => character.charCodeAt(0));
+      const decompression = new DecompressionStream("gzip");
+      const html = await new Response(new Blob([bytes]).stream().pipeThrough(decompression)).text();
+      document.open();
+      document.write(html);
+      document.close();
+      setTimeout(() => {
+        document.title = "DSA Visuals — Free Demo";
+        const heading = document.querySelector(".brand h1") || document.querySelector("h1");
+        if (heading) heading.textContent = "DSA Visuals — Free Demo";
+        const brandLabel = document.querySelector(".brand small");
+        if (brandLabel) brandLabel.textContent = "Interactive education platform";
+        const footer = document.querySelector(".footer");
+        if (footer) footer.innerHTML = '<strong>DSA Visuals — Free Demo</strong> · Interactive algorithm and mathematics learning · © 2026 NG / Neeraj Gandhi · <a href="about.html" style="color:inherit;font-weight:900">About</a> · <a href="plans.html" style="color:inherit;font-weight:900">Plans</a>';
+        const host = footer || document.body;
+        if (!document.getElementById("proprietaryNotice")) {
+          const notice = document.createElement("div");
+          notice.id = "proprietaryNotice";
+          notice.style.cssText = "max-width:900px;margin:12px auto;padding:10px 12px;border:1px solid #d4dae3;border-radius:12px;background:#fffdf8;color:#3f4b5d;font:700 12px/1.55 system-ui;text-align:center";
+          notice.innerHTML = '© 2026 NG / Neeraj Gandhi. All Rights Reserved. Public educational interaction is permitted; copying, redistribution, republishing, resale, commercial reuse, or modified hosting is prohibited without written authorization. <a href="LICENSE.txt" target="_blank" rel="noopener noreferrer" style="color:#1c4d7d;font-weight:900">Read the licence</a>.';
+          host.appendChild(notice);
+        }
+        if (!document.getElementById("demoLimitScript")) {
+          const script = document.createElement("script");
+          script.id = "demoLimitScript";
+          script.src = "demo-limit.js?v=20261225-static-content";
+          document.body.appendChild(script);
+        }
+        if (!document.getElementById("purchaseRouterScript")) {
+          const router = document.createElement("script");
+          router.id = "purchaseRouterScript";
+          router.src = "purchase-router.js?v=20261225-buy-routing";
+          document.body.appendChild(router);
+        }
+      }, 0);
+    } catch (error) {
+      const status = document.querySelector(".loading");
+      if (status) status.textContent = "The interactive application requires a current version of Chrome, Edge, Firefox, or Safari. The product description and links above remain available.";
+    }
+  </script>
+</body>
+</html>

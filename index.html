@@ -165,6 +165,12 @@
           script.src = "demo-limit.js?v=20261225-static-content";
           document.body.appendChild(script);
         }
+        if (!document.getElementById("purchaseRouterScript")) {
+          const router = document.createElement("script");
+          router.id = "purchaseRouterScript";
+          router.src = "purchase-router.js?v=20261225-buy-routing";
+          document.body.appendChild(router);
+        }
       }, 0);
     } catch (error) {
       const status = document.querySelector(".loading");

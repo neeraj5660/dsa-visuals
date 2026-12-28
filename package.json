@@ -1,0 +1,14 @@
+{
+  "name": "dsa-visuals",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Private source repository for the DSA Visuals public demo.",
+  "scripts": {
+    "build": "node scripts/verify-purchase.mjs",
+    "deploy": "wrangler deploy",
+    "test": "node scripts/verify-purchase.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "^4.0.0"
+  }
+}
