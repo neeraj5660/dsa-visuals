@@ -1,3 +1,4 @@
+import {studioRoute} from './studio.mjs';
 import {premiumRoute} from './premium.mjs';
 import {assignmentRoute} from './learning.mjs';
 import {recordAccountActivity,activityReport,productReport} from './activity.mjs';
@@ -98,6 +99,7 @@ async function route(req,e){
  if(p==='me'&&m==='GET')return out(s.role==='owner'?{role:'owner',mode:'pilot'}:{role:'account',account:{id:s.account.id,label:s.account.label,kind:s.account.kind},entitlement:await entitlement(e,s.account)});
  if(p==='feature'&&m==='GET'){if(s.role!=='account'||!(await entitlement(e,s.account)).features.includes(u.searchParams.get('name')))fail(403,'Feature not included in active pilot access.');return out({allowed:true,mode:'pilot'});}
 
+ if(p.startsWith('studio/'))return studioRoute({req,e,s,p,m,entitlement,input,fail,out,throttle});
  if(p.startsWith('premium/'))return premiumRoute({e,s,p,m,u,entitlement,fail,out});
  if(p.startsWith('learning/'))return assignmentRoute({req,e,s,p,m,u,first,all,run,input,fail,out,now,random,valid});
  if(p.startsWith('support/')){

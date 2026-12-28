@@ -259,3 +259,17 @@ test('private premium downloads are fail-closed and enforce current entitlement'
  assert.equal((await download('creator-export-sample',creator.cookie)).status,401);
  assert.deepEqual(hits,['v1/logic-guide.pdf','v1/creator-export.webm','v1/logic-guide.pdf']);
 });
+
+test('Creator studio gates storyboard, validates input, and sorts correctly',async()=>{
+ const e=env(),o=await call(e,'owner/login',{code:e.PILOT_OWNER_KEY}),i=await call(e,'owner/invite',{label:'Creator'},o.cookie),u=await call(e,'redeem',{code:i.data.inviteCode});
+ const v={title:'Sorting',brand:'NG',algorithm:'bubble',format:'9:16',count:16,seconds:10};
+ assert.equal((await call(e,'studio/config')).status,401);
+ assert.equal((await call(e,'studio/config',undefined,u.cookie)).status,403);
+ await call(e,'owner/grant',{id:i.data.id,plan:'creator',days:7},o.cookie);
+ assert.equal((await call(e,'studio/config',undefined,u.cookie)).status,503);
+ e.STUDIO_MODE='pilot';
+ assert.equal((await call(e,'studio/storyboard',{...v,count:100000},u.cookie)).status,400);
+ for(const algorithm of ['bubble','insertion','selection']){const x=await call(e,'studio/storyboard',{...v,algorithm},u.cookie);assert.equal(x.status,200);assert.equal(x.data.width,1080);assert.equal(x.data.height,1920);assert.deepEqual(x.data.frames.at(-1).values,Array.from({length:16},(_,n)=>n+1));}
+ e.sqlite.prepare('UPDATE pilot_accounts SET plan_expires=0 WHERE id=?').run(i.data.id);
+ assert.equal((await call(e,'studio/storyboard',v,u.cookie)).status,403);
+});
