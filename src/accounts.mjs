@@ -104,6 +104,18 @@ async function route(req,e){
    const r=await e.DB.batch([q(e,"UPDATE pilot_accounts SET disabled=1,plan='free',plan_expires=0,invite_hash=NULL,login_hash=NULL WHERE id=? AND disabled=0",v.id),q(e,'DELETE FROM pilot_sessions WHERE account_id=?',v.id),q(e,'UPDATE pilot_seats SET active=0 WHERE student_id=? AND active=1',v.id),q(e,"INSERT INTO pilot_audit(actor,action,target,created_at) SELECT 'owner','account.revoke',id,? FROM pilot_accounts WHERE id=?",now(),v.id)]);
    if(r[0].meta.changes!==1)fail(404,'Active account not found.');return out({ok:true});
   }
+  if(p==='owner/database-check'&&m==='POST'){
+   const required=['pilot_accounts','pilot_sessions','pilot_seats','pilot_audit','pilot_rate','pilot_activity'];
+   const tables=await all(e,"SELECT name FROM sqlite_master WHERE type='table'");
+   const triggers=await all(e,"SELECT name FROM sqlite_master WHERE type='trigger'");
+   const missing=required.filter(n=>!tables.some(t=>t.name===n));
+   const missingTriggers=['pilot_seat_insert_guard','pilot_seat_update_guard'].filter(n=>!triggers.some(t=>t.name===n));
+   if(missing.length||missingTriggers.length)return out({ok:false,missing,missingTriggers},409);
+   const key='health:'+random();
+   const result=await e.DB.batch([q(e,'INSERT INTO pilot_rate(bucket,count,expires_at) VALUES(?,1,?)',key,now()+60),q(e,'SELECT count FROM pilot_rate WHERE bucket=?',key),q(e,'DELETE FROM pilot_rate WHERE bucket=?',key)]);
+   const ok=result[0].meta.changes===1&&Number(result[1].results?.[0]?.count)===1&&result[2].meta.changes===1;
+   return out({ok,requiredTables:required.length,seatTriggers:2,readWrite:ok,checkedAt:now()},ok?200:503);
+  }
   if(p==='owner/activity'&&m==='GET')return out(await activityReport(e,Number(u.searchParams.get('days'))));
   if(p==='owner/summary'&&m==='GET'){
    const stats=await first(e,"SELECT COUNT(*) AS accounts, SUM(CASE WHEN disabled=0 AND login_hash IS NOT NULL THEN 1 ELSE 0 END) AS redeemed, SUM(CASE WHEN disabled=0 AND plan<>'free' AND plan_expires>? THEN 1 ELSE 0 END) AS active_grants, SUM(CASE WHEN disabled=0 AND plan='classroom' AND plan_expires>? THEN 1 ELSE 0 END) AS classrooms FROM pilot_accounts",now(),now());

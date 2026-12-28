@@ -54,3 +54,5 @@ test('activity consent, duplicate-event rejection, IST dates and owner-only repo
  assert.ok(summary.data.accounts.find(a=>a.id===invite.data.id).last_login>0);
  assert.equal((await call(e,'owner/activity?days=1',undefined,student.cookie)).status,403);
 });
+
+test('owner database health check verifies schema, read/write/delete and blocks non-owners',async()=>{const e=env();const o=await call(e,'owner/login',{code:e.PILOT_OWNER_KEY});const v=await call(e,'owner/database-check',{},o.cookie);assert.equal(v.status,200);assert.equal(v.data.ok,true);assert.equal(v.data.requiredTables,6);assert.equal(e.sqlite.prepare("SELECT COUNT(*) AS n FROM pilot_rate WHERE bucket LIKE 'health:%'").get().n,0);assert.equal((await call(e,'owner/database-check',{})).status,401);const a=await call(e,'owner/invite',{label:'Learner'},o.cookie);const u=await call(e,'redeem',{code:a.data.inviteCode});assert.equal((await call(e,'owner/database-check',{},u.cookie)).status,403);});

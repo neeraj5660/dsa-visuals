@@ -6,6 +6,7 @@ $('clearSecret').onclick=()=>{$('secret').value='';show('secretBox',false)};
 const row=(parent,text,actions=[])=>{const li=document.createElement('li');li.textContent=text;for(const [name,fn] of actions){const b=document.createElement('button');b.type='button';b.textContent=name;b.style.margin='4px';b.onclick=async()=>{b.disabled=true;try{await fn()}catch(e){say(e.message)}finally{b.disabled=false}};li.append(' ',b)}parent.append(li)};
 const bind=(id,fn)=>{$(id).onsubmit=async e=>{e.preventDefault();const b=$(id).querySelector('button');b.disabled=true;try{await fn()}catch(e){say(e.message)}finally{b.disabled=false}}};
 let activityData=null;
+$('databaseCheck').onclick=async()=>{const b=$('databaseCheck');b.disabled=true;try{const v=await api('owner/database-check',{});$('databaseStatus').textContent=v.ok?'Verified: '+v.requiredTables+' tables, '+v.seatTriggers+' seat triggers and successful transactional read/write/delete.':'Database verification failed.'}catch(e){$('databaseStatus').textContent=e.message}finally{b.disabled=false}};
 async function refreshActivity(){
  const v=await api('owner/activity?days='+encodeURIComponent($('activityDays').value));activityData=v;
  $('activityNote').textContent=v.start+' to '+v.end+' IST · '+v.visitor_definition+' '+v.active_definition;
@@ -19,7 +20,7 @@ async function refreshActivity(){
 bind('activityControls',refreshActivity);
 $('activityCsv').onclick=()=>{if(!activityData)return;const fields=['day',...Object.keys(activityData.totals)];const csv=[fields.join(','),...activityData.daily.map(r=>fields.map(k=>r[k]).join(','))].join('\n');const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='dsa-activity-'+activityData.end+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
 async function refresh(){
- for(const id of ['account','teacher','owner','logout'])show(id,false);activityData=null;$('activityMetrics').replaceChildren();$('activityTable').replaceChildren();$('accountActivity').replaceChildren();$('customers').replaceChildren();$('audit').replaceChildren();$('metrics').replaceChildren();$('students').replaceChildren();
+ for(const id of ['account','teacher','owner','logout'])show(id,false);activityData=null;$('databaseStatus').textContent='Not checked in this session.';$('activityMetrics').replaceChildren();$('activityTable').replaceChildren();$('accountActivity').replaceChildren();$('customers').replaceChildren();$('audit').replaceChildren();$('metrics').replaceChildren();$('students').replaceChildren();
  let me;try{me=await api('me')}catch(e){if([401,403].includes(e.status)){show('credentials',true);say('Private pilot sign-in.');return}throw e}
  show('credentials',false);show('logout',true);
  if(me.role==='owner'){
