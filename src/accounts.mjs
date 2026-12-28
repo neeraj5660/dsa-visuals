@@ -1,3 +1,4 @@
+import {recordAccountActivity,activityReport} from './activity.mjs';
 const enc=new TextEncoder();
 const now=()=>Math.floor(Date.now()/1000);
 const hex=x=>Array.from(new Uint8Array(x),v=>v.toString(16).padStart(2,'0')).join('');
@@ -73,13 +74,17 @@ async function route(req,e){
   await throttle(req,e,'redeem');const v=await input(req);if(!valid(v.code))fail(401,'Invalid or expired invitation.');
   const key=random(),a=await first(e,'UPDATE pilot_accounts SET login_hash=?,invite_hash=NULL,invite_expires=NULL WHERE invite_hash=? AND invite_expires>? AND login_hash IS NULL AND disabled=0 RETURNING id',await digest(key),await digest(v.code),now());
   if(!a)fail(401,'Invalid or expired invitation.');
-  return out({loginKey:key,role:'account'},200,{'Set-Cookie':await issue(e,a.id,'account')});
+  const sessionCookie=await issue(e,a.id,'account');
+  await recordAccountActivity(e,a.id,'account.redeem').catch(()=>{});
+  return out({loginKey:key,role:'account'},200,{'Set-Cookie':sessionCookie});
  }
  if(p==='login'&&m==='POST'){
   await throttle(req,e,'login');const v=await input(req);if(!valid(v.code))fail(401,'Invalid credentials.');
   const a=await first(e,'SELECT id FROM pilot_accounts WHERE login_hash=? AND disabled=0',await digest(v.code));
   if(!a)fail(401,'Invalid credentials.');
-  return out({role:'account'},200,{'Set-Cookie':await issue(e,a.id,'account')});
+  const sessionCookie=await issue(e,a.id,'account');
+  await recordAccountActivity(e,a.id,'account.login').catch(()=>{});
+  return out({role:'account'},200,{'Set-Cookie':sessionCookie});
  }
  const s=await session(req,e);
  if(p==='logout'&&m==='POST'){await run(e,'DELETE FROM pilot_sessions WHERE id=?',s.id);return out({ok:true},200,{'Set-Cookie':cookie('',0)});}
@@ -99,10 +104,11 @@ async function route(req,e){
    const r=await e.DB.batch([q(e,"UPDATE pilot_accounts SET disabled=1,plan='free',plan_expires=0,invite_hash=NULL,login_hash=NULL WHERE id=? AND disabled=0",v.id),q(e,'DELETE FROM pilot_sessions WHERE account_id=?',v.id),q(e,'UPDATE pilot_seats SET active=0 WHERE student_id=? AND active=1',v.id),q(e,"INSERT INTO pilot_audit(actor,action,target,created_at) SELECT 'owner','account.revoke',id,? FROM pilot_accounts WHERE id=?",now(),v.id)]);
    if(r[0].meta.changes!==1)fail(404,'Active account not found.');return out({ok:true});
   }
+  if(p==='owner/activity'&&m==='GET')return out(await activityReport(e,Number(u.searchParams.get('days'))));
   if(p==='owner/summary'&&m==='GET'){
    const stats=await first(e,"SELECT COUNT(*) AS accounts, SUM(CASE WHEN disabled=0 AND login_hash IS NOT NULL THEN 1 ELSE 0 END) AS redeemed, SUM(CASE WHEN disabled=0 AND plan<>'free' AND plan_expires>? THEN 1 ELSE 0 END) AS active_grants, SUM(CASE WHEN disabled=0 AND plan='classroom' AND plan_expires>? THEN 1 ELSE 0 END) AS classrooms FROM pilot_accounts",now(),now());
    const seats=await first(e,"SELECT COUNT(*) AS seats FROM pilot_seats s JOIN pilot_accounts a ON a.id=s.teacher_id WHERE s.active=1 AND a.disabled=0 AND a.plan='classroom' AND a.plan_expires>?",now());
-   return out({stats:{...stats,...seats},accounts:await all(e,'SELECT id,label,kind,plan,plan_expires,disabled,created_at,CASE WHEN login_hash IS NULL THEN 0 ELSE 1 END AS redeemed FROM pilot_accounts ORDER BY created_at DESC,id LIMIT 100'),audit:await all(e,'SELECT actor,action,target,created_at FROM pilot_audit ORDER BY id DESC LIMIT 30'),mode:'pilot',billing:'not connected'});
+   return out({stats:{...stats,...seats},accounts:await all(e,'SELECT id,label,kind,plan,plan_expires,disabled,created_at,CASE WHEN login_hash IS NULL THEN 0 ELSE 1 END AS redeemed,(SELECT MAX(ts) FROM pilot_activity WHERE account_id=pilot_accounts.id) AS last_login FROM pilot_accounts ORDER BY created_at DESC,id LIMIT 100'),audit:await all(e,'SELECT actor,action,target,created_at FROM pilot_audit ORDER BY id DESC LIMIT 30'),mode:'pilot',billing:'not connected'});
   }
  }
  if(p.startsWith('classroom/')){

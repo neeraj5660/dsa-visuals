@@ -1,3 +1,4 @@
+import {telemetry} from './activity.mjs';
 import {accountFetch} from './accounts.mjs';
 const PLANS=Object.freeze({pro:{amount:29900,env:'RAZORPAY_PRO_PLAN_ID'},creator:{amount:79900,env:'RAZORPAY_CREATOR_PLAN_ID'},classroom:{amount:249900,env:'RAZORPAY_CLASSROOM_PLAN_ID'}});
 const encoder=new TextEncoder();
@@ -89,4 +90,4 @@ async function route(req,e){
   fail(404,'Unknown API route');
 }
 export {ready,signed,PLANS};
-export default {async fetch(req,e){if(new URL(req.url).pathname.startsWith('/api/accounts/'))return accountFetch(req,e);if(!new URL(req.url).pathname.startsWith('/api/'))return e.ASSETS.fetch(req);try{return await route(req,e)}catch(err){return json({error:err.status?err.message:'Checkout temporarily unavailable.'},err.status||500)}}};
+export default {async fetch(req,e){if(new URL(req.url).pathname==='/api/telemetry'){try{return await telemetry(req,e)}catch{return json({error:'Telemetry unavailable'},503)}}if(new URL(req.url).pathname.startsWith('/api/accounts/'))return accountFetch(req,e);if(!new URL(req.url).pathname.startsWith('/api/'))return e.ASSETS.fetch(req);try{return await route(req,e)}catch(err){return json({error:err.status?err.message:'Checkout temporarily unavailable.'},err.status||500)}}};
