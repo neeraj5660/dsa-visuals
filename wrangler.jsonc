@@ -12,6 +12,7 @@
   },
   "main": "src/worker.mjs",
   "vars": {
-    "CHECKOUT_MODE": "disabled"
+    "CHECKOUT_MODE": "disabled",
+    "ACCOUNT_MODE": "disabled"
   }
 }

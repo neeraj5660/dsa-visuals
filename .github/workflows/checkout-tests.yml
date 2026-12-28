@@ -3,7 +3,7 @@ on:
   pull_request:
     branches: [main]
   push:
-    branches: [main, feature/razorpay-test-subscriptions]
+    branches: [main, feature/razorpay-test-subscriptions, feature/nonpayment-pilot-accounts]
 permissions:
   contents: read
 jobs:
