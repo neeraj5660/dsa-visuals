@@ -151,3 +151,38 @@ test('classroom oversight and owner session maintenance',async()=>{
  assert.equal((await call(e,'owner/cleanup-expired',{},o.cookie)).data.rateBuckets,1);
  assert.equal((await call(e,'me',undefined,teacher.cookie)).status,200);
 });
+
+test('owner recovery rotates credentials and sessions, preserves plan and history, and does not count as registration',async()=>{
+ const e=env(),o=await call(e,'owner/login',{code:e.PILOT_OWNER_KEY});
+ const invite=await call(e,'owner/invite',{label:'Creator'},o.cookie);
+ const u=await call(e,'redeem',{code:invite.data.inviteCode});
+ const second=await call(e,'login',{code:u.data.loginKey});
+ await call(e,'owner/grant',{id:invite.data.id,plan:'creator',days:7},o.cookie);
+ const before=(await call(e,'me',undefined,u.cookie)).data.entitlement;
+ const body={id:invite.data.id,ownerKey:e.PILOT_OWNER_KEY,confirm:true};
+ assert.equal((await call(e,'owner/recover',body)).status,401);
+ assert.equal((await call(e,'owner/recover',body,u.cookie)).status,403);
+ assert.equal((await call(e,'owner/recover',{...body,ownerKey:'b'.repeat(64)},o.cookie)).status,403);
+ assert.equal((await call(e,'owner/recover',{...body,confirm:false},o.cookie)).status,400);
+ assert.equal((await call(e,'owner/recover',body,o.cookie,'https://evil.example')).status,403);
+ const reset=await call(e,'owner/recover',body,o.cookie);assert.equal(reset.status,201);assert.equal(reset.data.revokedSessions,2);
+ assert.equal((await call(e,'me',undefined,u.cookie)).status,401);
+ assert.equal((await call(e,'me',undefined,second.cookie)).status,401);
+ assert.equal((await call(e,'login',{code:u.data.loginKey})).status,401);
+ const replaced=await call(e,'redeem',{code:reset.data.inviteCode});assert.equal(replaced.status,200);
+ assert.notEqual(replaced.data.loginKey,u.data.loginKey);
+ assert.equal((await call(e,'redeem',{code:reset.data.inviteCode})).status,401);
+ assert.deepEqual((await call(e,'me',undefined,replaced.cookie)).data.entitlement,before);
+ assert.equal((await call(e,'feature?name=creator.studio',undefined,replaced.cookie)).status,200);
+ assert.equal((await call(e,'owner/activity?days=1',undefined,o.cookie)).data.totals.registrations,1);
+ assert.ok((await call(e,'owner/customer-activity?id='+invite.data.id,undefined,o.cookie)).data.audit.some(x=>x.action==='account.recover'));
+ await call(e,'owner/revoke',{id:invite.data.id},o.cookie);
+ assert.equal((await call(e,'owner/recover',body,o.cookie)).status,404);
+});
+test('database check distinguishes missing optional V3 tables from core health',async()=>{
+ const e=env(),o=await call(e,'owner/login',{code:e.PILOT_OWNER_KEY});
+ assert.equal((await call(e,'owner/database-check',{},o.cookie)).data.productSupportReady,true);
+ e.sqlite.exec('DROP TABLE pilot_support');
+ const v=await call(e,'owner/database-check',{},o.cookie);
+ assert.equal(v.status,200);assert.equal(v.data.ok,true);assert.equal(v.data.productSupportReady,false);assert.deepEqual(v.data.missingOptional,['pilot_support']);
+});
