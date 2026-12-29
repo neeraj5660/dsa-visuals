@@ -248,3 +248,17 @@ test('all 14 algorithms sort nonnegative integer arrays including duplicates and
  }
  for(const id of ['merge','quick','heap','counting','radix']){const a=Array.from({length:100000},(_,i)=>100000-i);for(const _ of sortingSteps(id,a)){}assert.equal(a[0],1);assert.equal(a.at(-1),100000);assert.ok(a.every((v,i)=>v===i+1),id)}
 });
+
+test('public arena launcher contains no protected algorithms and retains owner-only race access',async()=>{
+ const e=env();
+ for(const path of ['arena','arena.js']){
+  const v=await accountFetch(new Request(origin+'/api/accounts/'+path),e);
+  assert.equal(v.status,200);assert.match(v.headers.get('cache-control'),/no-store/);
+  const body=await v.text();assert.ok(!body.includes('function* sortingSteps'));
+  if(path.endsWith('.js')){assert.doesNotThrow(()=>new vm.Script(body));assert.match(body,/credentials:'same-origin'/);assert.match(body,/owner\/login/)}else assert.match(body,/Existing owner key/);
+ }
+ const o=await call(e,'owner/login',{code:e.PILOT_OWNER_KEY});
+ assert.match((await call(e,'owner/test',undefined,o.cookie)).data.mode,/owner-test/);
+ assert.equal((await accountFetch(new Request(origin+'/api/accounts/owner/full-arena',{headers:{cookie:o.cookie}}),e)).status,200);
+ assert.equal((await accountFetch(new Request(origin+'/api/accounts/owner/full-arena'),e)).status,401);
+});

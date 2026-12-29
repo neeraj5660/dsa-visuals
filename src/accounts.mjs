@@ -1,3 +1,4 @@
+import {arenaLauncher} from './arena-launcher.mjs';
 import {fullArenaResponse} from './full-arena.mjs';
 import {subscriptionReport} from './subscriptions.mjs';
 import {studioRoute} from './studio.mjs';
@@ -67,6 +68,7 @@ async function invite(e,name,actor,teacherId=null){
 }
 async function route(req,e){
  const u=new URL(req.url),p=u.pathname.slice('/api/accounts/'.length),m=req.method;
+ if((p==='arena'||p==='arena.js')&&m==='GET')return arenaLauncher(p);
  if(p==='config'&&m==='GET')return out({enabled:ready(e),mode:ready(e)?'pilot':'disabled'});
  if(!ready(e))fail(503,'Pilot accounts not configured.');
  if(!['GET','POST'].includes(m))fail(405,'Method not allowed.');
