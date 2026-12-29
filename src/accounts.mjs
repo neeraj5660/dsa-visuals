@@ -1,3 +1,4 @@
+import {recoveryCheck,recoveryStatus} from './recovery.mjs';
 import {subscriptionReport} from './subscriptions.mjs';
 import {studioRoute} from './studio.mjs';
 import {premiumRoute} from './premium.mjs';
@@ -148,6 +149,8 @@ async function route(req,e){
     return out({ok:true});
    }
   }
+  if(p==='owner/recovery'&&m==='GET')return out(await recoveryStatus(e));
+  if(p==='owner/recovery/check'&&m==='POST'){await throttle(req,e,'recovery-check');return out(await recoveryCheck(e));}
   if(p==='owner/security'&&m==='GET'){
    const t=now(),v=await first(e,"SELECT SUM(CASE WHEN role='owner' AND expires_at>? THEN 1 ELSE 0 END) AS owner_sessions,SUM(CASE WHEN role='account' AND expires_at>? THEN 1 ELSE 0 END) AS account_sessions,SUM(CASE WHEN expires_at<=? THEN 1 ELSE 0 END) AS expired_sessions FROM pilot_sessions",t,t,t);
    return out({owner_sessions:Number(v.owner_sessions||0),account_sessions:Number(v.account_sessions||0),expired_sessions:Number(v.expired_sessions||0),owner_session_expires:s.expires_at,mfa:false});

@@ -14,13 +14,13 @@
   "vars": {
     "CHECKOUT_MODE": "disabled",
     "ACCOUNT_MODE": "pilot",
-    "PREMIUM_MODE": "disabled", "STUDIO_MODE": "disabled"
+    "PREMIUM_MODE": "disabled", "STUDIO_MODE": "disabled", "RECOVERY_MODE": "disabled"
   },
   "previews": {
     "vars": {
       "CHECKOUT_MODE": "disabled",
       "ACCOUNT_MODE": "disabled",
-      "PREMIUM_MODE": "disabled", "STUDIO_MODE": "disabled"
+      "PREMIUM_MODE": "disabled", "STUDIO_MODE": "disabled", "RECOVERY_MODE": "disabled"
     },
     "d1_databases": []
   },

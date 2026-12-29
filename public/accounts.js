@@ -95,6 +95,18 @@ function drawProduct(v){
  $('productCsv').disabled=!v.enabled;
 }
 $('productCsv').onclick=()=>{if(!productData?.enabled)return;const csv=['arena,feature,starts,completions,average_race_seconds,timed_completions',...productData.features.map(f=>[f.arena,f.feature,f.starts,f.completions,f.avg_ms===null?'':(f.avg_ms/1000).toFixed(1),f.timed_runs].join(','))].join('\n');const url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));const a=document.createElement('a');a.href=url;a.download='dsa-product-'+productData.end+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000)};
+async function refreshRecovery(){
+ const gen=auxGeneration,v=await api('owner/recovery');if(gen!==auxGeneration||$('owner').hidden)return;
+ const root=$('recoveryHealth');root.replaceChildren();
+ const names={verified:'Verified',partial:'Partial',unavailable:'Unavailable'},tones={verified:'green',partial:'amber',unavailable:'red'};
+ for(const [label,value,tone] of [['Monitor',v.configured?'Configured':'Not configured',v.configured?'green':'amber'],['Last check',v.latest?names[v.latest.status]:'Not run',v.latest?tones[v.latest.status]:'amber']]){const card=add(root,'div','','metric '+tone);add(card,'span',label);add(card,'strong',value)}
+ $('recoveryNote').textContent=(v.configured?'Checks can run on demand.':'Monitoring requires a read-only Cloudflare token and configuration.')+' '+(v.latest?'Last recorded '+timeLabel(v.latest.checkedAt)+'. ':'')+v.scope;
+ $('checkRecovery').disabled=!v.configured;$('recoveryHistory').replaceChildren();
+ for(const x of v.history)row($('recoveryHistory'),timeLabel(x.checkedAt)+' · '+names[x.status]+' · '+x.source);
+ if(!v.history.length)row($('recoveryHistory'),'No recorded checks.');
+}
+$('refreshRecovery').onclick=()=>refreshRecovery().catch(e=>say(e.message));
+$('checkRecovery').onclick=async()=>{const b=$('checkRecovery');b.disabled=true;try{const v=await api('owner/recovery/check',{});await refreshRecovery();say('Recovery check: '+v.status.replaceAll('_',' ')+'. No restore performed.')}catch(e){say(e.message);b.disabled=false}};
 async function refreshSecurity(){
  const gen=auxGeneration,v=await api('owner/security');if(gen!==auxGeneration||$('owner').hidden)return;
  $('sessionMetrics').replaceChildren();for(const [k,n] of Object.entries({owner_sessions:v.owner_sessions,account_sessions:v.account_sessions,expired_sessions:v.expired_sessions}))metric($('sessionMetrics'),k,n);
@@ -159,7 +171,7 @@ window.addEventListener('hashchange',()=>{if(!$('owner').hidden){routePanel();$(
 $('ownerRefresh').onclick=async()=>{try{await refresh()}catch(e){say(e.message)}};
 $('ownerSignOut').onclick=()=>$('logout').click();
 async function refresh(){
- document.body.classList.remove('owner-mode');$('overviewActivity').replaceChildren();$('engagementBars').replaceChildren();
+ document.body.classList.remove('owner-mode');$('recoveryHealth').replaceChildren();$('recoveryHistory').replaceChildren();$('recoveryNote').textContent='Not checked in this session.';$('checkRecovery').disabled=true;$('overviewActivity').replaceChildren();$('engagementBars').replaceChildren();
  $('cancelRecovery').click();$('cancelRenewal').click();renewalRequest++;$('renewalMetrics').replaceChildren();$('renewalAccounts').replaceChildren();$('renewalNote').textContent='';show('learningLink',false);show('studioLink',false);show('premiumPanel',false);$('premiumItems').replaceChildren();$('premiumNote').textContent='';
  auxGeneration++;supportRequest++;productData=null;for(const id of ['myTickets','ownerTickets','ownerClassrooms','ownerRoster','productTable','recentMetrics','sessionMetrics'])$(id).replaceChildren();for(const id of ['mySupportNote','supportNote','classroomNote','ownerRosterTitle','productNote','sessionNote'])$(id).textContent='';show('supportUpdate',false);$('supportReply').value='';$('supportId').value='';$('ticketSubject').value='';$('ticketMessage').value='';for(const id of ['account','teacher','owner','logout','mySupport'])show(id,false);activityRequest++;customerRequest++;activityData=null;show('customerDetail',false);$('customerDetailEvents').replaceChildren();$('testMetrics').replaceChildren();$('activityTrend').replaceChildren();$('databaseStatus').textContent='Not checked in this session.';$('activityMetrics').replaceChildren();$('activityTable').replaceChildren();$('accountActivity').replaceChildren();$('customers').replaceChildren();$('audit').replaceChildren();$('metrics').replaceChildren();$('students').replaceChildren();
  let me;try{me=await api('me')}catch(e){if([401,403].includes(e.status)){show('credentials',true);say('Private pilot sign-in.');return}throw e}
@@ -167,7 +179,7 @@ async function refresh(){
  if(me.role==='owner'){
   show('owner',true);document.body.classList.add('owner-mode');routePanel();const v=await api('owner/summary');$('metrics').replaceChildren();
   for(const [k,n] of Object.entries(v.stats))metric($('metrics'),k,n);
-  const results=await Promise.allSettled([refreshActivity(),refreshCustomers(1),refreshSecurity(),refreshClassrooms(),refreshSupport(1),refreshRenewals(1)]);const failed=results.filter(x=>x.status==='rejected');if(failed.length)say('Some reports could not load: '+failed.map(x=>x.reason.message).join('; '));
+  const results=await Promise.allSettled([refreshActivity(),refreshCustomers(1),refreshSecurity(),refreshClassrooms(),refreshSupport(1),refreshRenewals(1),refreshRecovery()]);const failed=results.filter(x=>x.status==='rejected');if(failed.length)say('Some reports could not load: '+failed.map(x=>x.reason.message).join('; '));
   $('audit').replaceChildren();for(const a of v.audit)row($('audit'),timeLabel(a.created_at)+' · '+a.action+' · '+a.target);if(failed.length)return;
  }else{
   show('account',true);show('mySupport',true);await refreshMyTickets();$('accountText').textContent=me.account.label+' · '+me.entitlement.plan+' pilot'+(me.entitlement.expires?' · expires '+new Date(me.entitlement.expires*1000).toLocaleString():'');$('features').textContent='Permissions: '+(me.entitlement.features.join(', ')||'free demo only');
