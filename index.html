@@ -148,7 +148,7 @@
       const decompression = new DecompressionStream("gzip");
       const decoded = await new Response(new Blob([bytes]).stream().pipeThrough(decompression)).text();
       // Legacy embedded demo included a third-party visitor counter. Strip it before executing any embedded script.
-      const html = decoded.replace(/const ANALYTICS = \\{[\\s\\S]*?\\nfunction setTab\\(which\\)\\{/, "function setTab(which){")
+      const html = decoded.replace(/const ANALYTICS = \{[\s\S]*?\nfunction setTab\(which\)\{/, "function setTab(which){")
         .replace("initVisitorCounter();", "")
         .replace("Estimated demo visitors","Demo access")
         .replace("Tracker activates on the public site.","No visitor tracking.")

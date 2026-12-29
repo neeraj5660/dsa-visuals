@@ -1,0 +1,25 @@
+name: Classic arena browser QA
+on:
+  pull_request:
+    branches: [main]
+    paths: ['src/full-arena.mjs','scripts/classic-arena-browser.mjs','.github/workflows/classic-arena-browser.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install --no-save --package-lock=false playwright
+      - run: npx playwright install --with-deps chromium
+      - run: node scripts/classic-arena-browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: classic-arena-qa
+          path: classic-arena-*.png
+          if-no-files-found: ignore

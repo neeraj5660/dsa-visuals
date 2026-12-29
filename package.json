@@ -6,7 +6,7 @@
   "scripts": {
     "build": "node scripts/verify-purchase.mjs && node --test scripts/checkout.test.mjs",
     "deploy": "wrangler deploy",
-    "test": "node scripts/verify-purchase.mjs && node --test scripts/checkout.test.mjs && node --test scripts/accounts.test.mjs && node --test scripts/telemetry-client.test.mjs && node --test scripts/owner-demo-client.test.mjs && node --test scripts/v3-migration.test.mjs && node --test scripts/owner-workspace.test.mjs"
+    "test": "node scripts/verify-purchase.mjs && node --test scripts/checkout.test.mjs && node --test scripts/accounts.test.mjs && node --test scripts/telemetry-client.test.mjs && node --test scripts/owner-demo-client.test.mjs && node --test scripts/v3-migration.test.mjs && node --test scripts/owner-workspace.test.mjs && node --test scripts/demo-privacy.test.mjs"
   },
   "devDependencies": {
     "wrangler": "^4.0.0"
