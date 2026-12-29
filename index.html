@@ -94,7 +94,7 @@
         <ul>
           <li><strong>Pro:</strong> unlimited arena use, Logic Explorer, pseudocode, quizzes, high-scale tests, saved variations, and standard downloads</li>
           <li><strong>Creator:</strong> everything in Pro plus Creator Studio, vertical and square formats, custom branding, 4K, and 60 FPS exports</li>
-          <li><strong>Classroom:</strong> teacher workspace, student seats, assignments, reports, and managed educational workflows</li>
+          <li><strong>Classroom:</strong> teacher workspace and student seat management</li>
         </ul>
         <p><a href="plans.html">Open the paid-plan summary</a>. Secure checkout will be connected on the official paid launch.</p>
       </section>
@@ -167,13 +167,13 @@
           notice.innerHTML = '© 2026 NG / Neeraj Gandhi. All Rights Reserved. Public educational interaction is permitted; copying, redistribution, republishing, resale, commercial reuse, or modified hosting is prohibited without written authorization. <a href="LICENSE.txt" target="_blank" rel="noopener noreferrer" style="color:#1c4d7d;font-weight:900">Read the licence</a>.';
           host.appendChild(notice);
         }
-        if (!ownerTest && !document.getElementById("telemetryScript")) {
-          const telemetry = document.createElement("script"); telemetry.id = "telemetryScript"; telemetry.src = "telemetry.js?v=20261228-product-v3"; telemetry.async = false; document.body.appendChild(telemetry);
+        if (!document.getElementById("telemetryScript")) {
+          const telemetry = document.createElement("script"); telemetry.id = "telemetryScript"; telemetry.src = "telemetry.js?v=20261229-privacy"; telemetry.async = false; document.body.appendChild(telemetry);
         }
         if (!document.getElementById("demoLimitScript")) {
           const script = document.createElement("script");
           script.id = "demoLimitScript";
-          script.src = "demo-limit.js?v=20261228-product-v3"; script.async = false;
+          script.src = "demo-limit.js?v=20261229-privacy"; script.async = false;
           document.body.appendChild(script);
         }
         if (!document.getElementById("purchaseRouterScript")) {
