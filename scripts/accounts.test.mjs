@@ -4,6 +4,7 @@ import {readFileSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import {webcrypto} from 'node:crypto';
 import {accountFetch} from '../src/accounts.mjs';
+import {recoveryCheck,recoveryStatus} from '../src/recovery.mjs';
 import {telemetry,istDay} from '../src/activity.mjs';
 if(!globalThis.crypto)globalThis.crypto=webcrypto;
 function env(){
@@ -321,4 +322,26 @@ test('subscription dashboard counts direct grants separately from inherited seat
  await call(e,'owner/revoke',{id:pro.id},o.cookie);
  const revoked=await call(e,'owner/subscriptions?status=revoked',undefined,o.cookie);
  assert.equal(revoked.data.total,1);assert.equal(revoked.data.totals.active,2);
+});
+
+test('owner recovery status denies nonowners and defaults to disabled',async()=>{
+ const e=env(),o=await call(e,'owner/login',{code:e.PILOT_OWNER_KEY}),i=await call(e,'owner/invite',{label:'Customer'},o.cookie),u=await call(e,'redeem',{code:i.data.inviteCode});
+ assert.equal((await call(e,'owner/recovery')).status,401);
+ assert.equal((await call(e,'owner/recovery',undefined,u.cookie)).status,403);
+ assert.equal((await call(e,'owner/recovery/check',{},u.cookie)).status,403);
+ assert.equal((await call(e,'owner/recovery/check',{},o.cookie,'https://evil.example')).status,403);
+ const s=await call(e,'owner/recovery',undefined,o.cookie);assert.equal(s.data.configured,false);assert.equal(s.data.latest,null);
+ assert.equal((await call(e,'owner/recovery/check',{},o.cookie)).data.status,'not_configured');
+});
+test('recovery check is read-only, validates current and historical bookmarks, stores only outcome',async()=>{
+ const e={...env(),RECOVERY_MODE:'verify',RECOVERY_ACCOUNT_ID:'a'.repeat(32),RECOVERY_DATABASE_ID:'00000000-0000-0000-0000-000000000000',RECOVERY_D1_READ_TOKEN:'test-only-secret-token'};
+ const seen=[],clock=()=>1798530000;
+ const fetcher=async(url,opts)=>{seen.push({url,method:opts.method});assert.equal(opts.headers.Authorization,'Bearer test-only-secret-token');return new Response(JSON.stringify({success:true,result:{bookmark:'private-bookmark'}}),{status:200})};
+ const v=await recoveryCheck(e,{fetcher,clock,source:'scheduled'});assert.equal(v.status,'verified');assert.equal(seen.length,2);assert.ok(seen.every(x=>x.method==='GET'));assert.equal(new URL(seen[1].url).searchParams.get('timestamp'),new Date((clock()-86400)*1000).toISOString());assert.ok(!JSON.stringify(v).includes('private-bookmark'));
+ const partial=await recoveryCheck(e,{clock:()=>clock()+1,fetcher:async url=>new URL(url).searchParams.has('timestamp')?new Response('',{status:403}):fetcher(url,{method:'GET',headers:{Authorization:'Bearer test-only-secret-token'}})});
+ assert.equal(partial.status,'partial');
+ const failed=await recoveryCheck(e,{clock:()=>clock()+2,fetcher:async()=>{throw Error('private-error-token')}});assert.equal(failed.status,'unavailable');
+ const report=await recoveryStatus(e);assert.equal(report.latest.status,'unavailable');assert.deepEqual(report.history.map(x=>x.status),['unavailable','partial','verified']);assert.ok(!JSON.stringify(report).includes('private-bookmark'));assert.ok(!JSON.stringify(report).includes('test-only-secret-token'));
+ const before=e.sqlite.prepare('SELECT COUNT(*) AS n FROM pilot_audit').get().n;
+ assert.equal((await recoveryCheck({...e,RECOVERY_MODE:'disabled'},{fetcher:async()=>{throw Error('must not call')}})).status,'not_configured');assert.equal(e.sqlite.prepare('SELECT COUNT(*) AS n FROM pilot_audit').get().n,before);
 });

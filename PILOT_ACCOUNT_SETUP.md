@@ -50,3 +50,6 @@ Owner navigation links to subscriptions.html. The server-side owner report lists
 
 ### Owner Workspace V10
 The account portal uses the V9 palette, sidebar navigation with allowlisted hash routes, overview KPIs, engagement counts, customer table, classroom seat indicators, ticket status labels and existing security controls. Owner testing and customer management remain available. No database or billing changes. Engagement stages are separate counts rather than a true conversion funnel. CSS responsiveness and static ID/selector checks do not replace authenticated browser QA.
+
+### Recovery centre V11
+Uses Cloudflare D1 Time Travel; no additional database tables, customer exports or restore endpoint. Recovery monitoring is disabled by default. See RECOVERY_RUNBOOK.md for least-privilege setup and disaster recovery procedures. A verified status confirms availability of current and approximately 24-hour-old bookmarks only, not restore success, an independent backup, or retention beyond the tested window.
