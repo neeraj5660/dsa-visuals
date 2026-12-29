@@ -4,6 +4,8 @@ import {readFileSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import {webcrypto} from 'node:crypto';
 import {accountFetch} from '../src/accounts.mjs';
+import {sortingSteps,CATALOG} from '../src/full-arena.mjs';
+import vm from 'node:vm';
 import {telemetry,istDay} from '../src/activity.mjs';
 if(!globalThis.crypto)globalThis.crypto=webcrypto;
 function env(){
@@ -226,4 +228,23 @@ test('subscriber-only mode rejects legacy usage recording and never stores run d
  e.sqlite.exec('DROP TABLE pilot_feature_activity; DROP TABLE pilot_activity; DROP TABLE pilot_assignment_progress; DROP TABLE pilot_assignments;');
  assert.equal((await call(e,'owner/database-check',{},o.cookie)).data.ok,true);
  assert.equal((await call(e,'owner/summary',undefined,o.cookie)).status,200);
+});
+
+test('full sorting arena gates HTML and JS to owner sessions and never writes usage',async()=>{
+ const e=env(),o=await call(e,'owner/login',{code:e.PILOT_OWNER_KEY}),i=await call(e,'owner/invite',{label:'Test customer'},o.cookie),u=await call(e,'redeem',{code:i.data.inviteCode});
+ const get=(path,cookie)=>accountFetch(new Request(origin+'/api/accounts/owner/'+path,{headers:cookie?{cookie}:{}}),e);
+ const before=e.sqlite.prepare('SELECT COUNT(*) AS n FROM pilot_activity').get().n;
+ for(const path of ['full-arena','full-arena.js']){
+  assert.equal((await get(path)).status,401);assert.equal((await get(path,u.cookie)).status,403);
+  const v=await get(path,o.cookie);assert.equal(v.status,200);assert.match(v.headers.get('cache-control'),/no-store/);const body=await v.text();if(path.endsWith('.js'))assert.doesNotThrow(()=>new vm.Script(body));else assert.match(body,/14 algorithms/);
+ }
+ assert.equal(e.sqlite.prepare('SELECT COUNT(*) AS n FROM pilot_activity').get().n,before);
+ await call(e,'logout',{},o.cookie);assert.equal((await get('full-arena',o.cookie)).status,401);
+});
+test('all 14 algorithms sort nonnegative integer arrays including duplicates and edge cases',()=>{
+ assert.equal(CATALOG.length,14);
+ for(const [id] of CATALOG)for(const values of [[],[1],[3,1,2,1,0],[7,6,5,4,3,2,1],[0,0,0],Array.from({length:100},(_,i)=>(i*37+11)%101)]){
+  const a=values.slice();let n=0;for(const _ of sortingSteps(id,a))assert.ok(++n<1000000);assert.deepEqual(a,values.slice().sort((x,y)=>x-y),id);
+ }
+ for(const id of ['merge','quick','heap','counting','radix']){const a=Array.from({length:100000},(_,i)=>100000-i);for(const _ of sortingSteps(id,a)){}assert.equal(a[0],1);assert.equal(a.at(-1),100000);assert.ok(a.every((v,i)=>v===i+1),id)}
 });
