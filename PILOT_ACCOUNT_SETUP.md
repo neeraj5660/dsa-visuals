@@ -56,3 +56,6 @@ The application does not persist visitor analytics, arena inputs, algorithms sel
 
 ### Full owner sorting arena
 This is a new reconstruction, not the unavailable original V26 artifact. Open Owner testing > Open full sorting arena, or /api/accounts/owner/full-arena after owner login. Both HTML and JS responses require owner sessions, use no-store and are not in public assets. 14 methods, 1–3 lanes, up to 100,000 positive integer values. Rendering uses grouped maxima for large arrays. Runs execute locally, no tracking or persisted customer inputs. The generic implementation is in this public repository, so source confidentiality is not claimed. No Math Arena, Logic Explorer or Creator Studio replacement is included. Public demo unchanged. No migrations or billing changes.
+
+### Full arena sign-in launcher
+Use /api/accounts/arena as the entry URL. It loads a non-sensitive sign-in shell and verifies the existing owner session with a same-origin fetch. If needed, sign in directly on that page with the existing owner key, then launch from the same site. Strict session cookies remain unchanged; opening the protected API route directly from another site may omit them. The HTML and JS of the actual arena remain owner-authorized. No new migration or tracking.
