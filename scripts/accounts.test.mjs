@@ -259,3 +259,42 @@ test('private premium downloads are fail-closed and enforce current entitlement'
  assert.equal((await download('creator-export-sample',creator.cookie)).status,401);
  assert.deepEqual(hits,['v1/logic-guide.pdf','v1/creator-export.webm','v1/logic-guide.pdf']);
 });
+
+test('Creator studio gates storyboard, validates input, and sorts correctly',async()=>{
+ const e=env(),o=await call(e,'owner/login',{code:e.PILOT_OWNER_KEY}),i=await call(e,'owner/invite',{label:'Creator'},o.cookie),u=await call(e,'redeem',{code:i.data.inviteCode});
+ const v={title:'Sorting',brand:'NG',algorithm:'bubble',format:'9:16',count:16,seconds:10};
+ assert.equal((await call(e,'studio/config')).status,401);
+ assert.equal((await call(e,'studio/config',undefined,u.cookie)).status,403);
+ await call(e,'owner/grant',{id:i.data.id,plan:'creator',days:7},o.cookie);
+ assert.equal((await call(e,'studio/config',undefined,u.cookie)).status,503);
+ e.STUDIO_MODE='pilot';
+ assert.equal((await call(e,'studio/storyboard',{...v,count:100000},u.cookie)).status,400);
+ for(const algorithm of ['bubble','insertion','selection']){const x=await call(e,'studio/storyboard',{...v,algorithm},u.cookie);assert.equal(x.status,200);assert.equal(x.data.width,1080);assert.equal(x.data.height,1920);assert.deepEqual(x.data.frames.at(-1).values,Array.from({length:16},(_,n)=>n+1));}
+ e.sqlite.prepare('UPDATE pilot_accounts SET plan_expires=0 WHERE id=?').run(i.data.id);
+ assert.equal((await call(e,'studio/storyboard',v,u.cookie)).status,403);
+});
+
+test('manual renewals preserve remaining days, reject stale writes and do not enable billing',async()=>{
+ const e=env(),o=await call(e,'owner/login',{code:e.PILOT_OWNER_KEY});
+ const i=await call(e,'owner/invite',{label:'Renewal customer'},o.cookie),u=await call(e,'redeem',{code:i.data.inviteCode});
+ const g=await call(e,'owner/grant',{id:i.data.id,plan:'creator',days:5},o.cookie);
+ const body={id:i.data.id,plan:'creator',expectedExpiry:g.data.expires,days:30,confirm:true};
+ assert.equal((await call(e,'owner/renewals')).status,401);
+ assert.equal((await call(e,'owner/renewals',undefined,u.cookie)).status,403);
+ const due=await call(e,'owner/renewals?filter=due7',undefined,o.cookie);
+ assert.equal(due.data.totals.due7,1);assert.equal(due.data.accounts.length,1);
+ assert.equal((await call(e,'owner/renew',body,u.cookie)).status,403);
+ assert.equal((await call(e,'owner/renew',{...body,confirm:false},o.cookie)).status,400);
+ assert.equal((await call(e,'owner/renew',{...body,plan:'pro'},o.cookie)).status,409);
+ const renewal=await call(e,'owner/renew',body,o.cookie);
+ assert.equal(renewal.status,200);assert.equal(renewal.data.expires,g.data.expires+30*86400);
+ assert.equal((await call(e,'owner/renew',body,o.cookie)).status,409);
+ assert.equal((await call(e,'me',undefined,u.cookie)).data.entitlement.expires,renewal.data.expires);
+ assert.equal((await call(e,'owner/customer-activity?id='+i.data.id,undefined,o.cookie)).data.audit.filter(x=>x.action==='pilot.renew.creator').length,1);
+ e.sqlite.prepare('UPDATE pilot_accounts SET plan_expires=1 WHERE id=?').run(i.data.id);
+ assert.equal((await call(e,'owner/renewals?filter=expired',undefined,o.cookie)).data.total,1);
+ const reactivated=await call(e,'owner/renew',{...body,expectedExpiry:1,days:7},o.cookie);
+ assert.equal(reactivated.status,200);assert.ok(reactivated.data.expires>=Math.floor(Date.now()/1000)+7*86400-2);
+ await call(e,'owner/revoke',{id:i.data.id},o.cookie);
+ assert.equal((await call(e,'owner/renew',{...body,expectedExpiry:reactivated.data.expires},o.cookie)).status,409);
+});
