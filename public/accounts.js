@@ -50,6 +50,31 @@ bind('recoveryForm',async()=>{
  await refreshCustomers(customerPage);say('Replacement invitation created. Previous login key and sessions revoked.');
 });
 $('cancelRecovery').onclick=()=>{$('recoveryKey').value='';$('recoveryId').value='';$('recoveryConfirm').checked=false;show('recoveryForm',false)};
+let renewalPage=1,renewalRequest=0,renewalTarget=null;
+function selectRenewal(a){
+ renewalTarget={id:a.id,plan:a.plan,expectedExpiry:a.plan_expires};
+ $('renewalTarget').textContent=a.label+' · '+a.plan+' · existing expiry '+timeLabel(a.plan_expires);
+ $('renewalConfirm').checked=false;show('renewalForm',true);$('renewalDays').focus();
+}
+$('cancelRenewal').onclick=()=>{renewalTarget=null;$('renewalConfirm').checked=false;$('renewalTarget').textContent='';show('renewalForm',false)};
+async function refreshRenewals(page=1){
+ const n=++renewalRequest,v=await api('owner/renewals?filter='+encodeURIComponent($('renewalState').value)+'&page='+page);
+ if(n!==renewalRequest||$('owner').hidden)return;
+ renewalPage=v.page;$('renewalMetrics').replaceChildren();
+ for(const [k,label] of [['active','Active grants'],['due7','Due within 7 days'],['due30','Due within 30 days'],['expired','Expired grants']])metric($('renewalMetrics'),label,v.totals[k]);
+ $('renewalNote').textContent='Page '+v.page+' · '+v.total+' matching accounts · '+v.definition;
+ $('renewalAccounts').replaceChildren();for(const a of v.accounts)row($('renewalAccounts'),a.label+' · '+a.plan+' · '+(a.plan_expires<=v.asOf?'Expired':'Expires')+' '+timeLabel(a.plan_expires)+(a.redeemed?'':' · Invitation pending'),[['Extend access',()=>selectRenewal(a)]]);
+ if(!v.accounts.length)row($('renewalAccounts'),'No matching grants.');
+ $('renewalPrevious').disabled=v.page<=1;$('renewalNext').disabled=v.page*v.limit>=v.total;
+}
+bind('renewalFilter',()=>refreshRenewals(1));
+$('renewalPrevious').onclick=()=>refreshRenewals(Math.max(1,renewalPage-1)).catch(e=>say(e.message));
+$('renewalNext').onclick=()=>refreshRenewals(renewalPage+1).catch(e=>say(e.message));
+bind('renewalForm',async()=>{
+ if(!renewalTarget||!$('renewalConfirm').checked)throw Error('Select a grant and confirm renewal.');
+ const v=await api('owner/renew',{...renewalTarget,days:Number($('renewalDays').value),confirm:true});
+ $('cancelRenewal').click();await Promise.all([refreshRenewals(renewalPage),refreshCustomers(customerPage)]);say('Access extended until '+timeLabel(v.expires)+'. No payment recorded.');
+});
 bind('customerSearchForm',()=>refreshCustomers(1));
 $('customerPrevious').onclick=()=>refreshCustomers(Math.max(1,customerPage-1)).catch(e=>say(e.message));
 $('customerNext').onclick=()=>refreshCustomers(customerPage+1).catch(e=>say(e.message));
@@ -125,18 +150,19 @@ async function refreshPremium(){
  try{const v=await api('premium/catalog');if(g!==auxGeneration||$('account').hidden)return;show('premiumPanel',v.items.length>0);$('premiumNote').textContent=v.enabled?'Downloads require current subscription permissions.':'Private download storage not yet enabled.';$('premiumItems').replaceChildren();if(v.enabled)for(const item of v.items){const li=document.createElement('li'),link=document.createElement('a');link.textContent=item.title;link.href='api/accounts/premium/download?id='+encodeURIComponent(item.id);li.append(link);$('premiumItems').append(li)}}catch(e){if(g===auxGeneration&&!$('account').hidden){show('premiumPanel',true);$('premiumNote').textContent=e.message}}
 }
 async function refresh(){
- $('cancelRecovery').click();show('learningLink',false);show('premiumPanel',false);$('premiumItems').replaceChildren();$('premiumNote').textContent='';
+ $('cancelRecovery').click();$('cancelRenewal').click();renewalRequest++;$('renewalMetrics').replaceChildren();$('renewalAccounts').replaceChildren();$('renewalNote').textContent='';show('learningLink',false);show('studioLink',false);show('premiumPanel',false);$('premiumItems').replaceChildren();$('premiumNote').textContent='';
  auxGeneration++;supportRequest++;productData=null;for(const id of ['myTickets','ownerTickets','ownerClassrooms','ownerRoster','productTable','recentMetrics','sessionMetrics'])$(id).replaceChildren();for(const id of ['mySupportNote','supportNote','classroomNote','ownerRosterTitle','productNote','sessionNote'])$(id).textContent='';show('supportUpdate',false);$('supportReply').value='';$('supportId').value='';$('ticketSubject').value='';$('ticketMessage').value='';for(const id of ['account','teacher','owner','logout','mySupport'])show(id,false);activityRequest++;customerRequest++;activityData=null;show('customerDetail',false);$('customerDetailEvents').replaceChildren();$('testMetrics').replaceChildren();$('activityTrend').replaceChildren();$('databaseStatus').textContent='Not checked in this session.';$('activityMetrics').replaceChildren();$('activityTable').replaceChildren();$('accountActivity').replaceChildren();$('customers').replaceChildren();$('audit').replaceChildren();$('metrics').replaceChildren();$('students').replaceChildren();
  let me;try{me=await api('me')}catch(e){if([401,403].includes(e.status)){show('credentials',true);say('Private pilot sign-in.');return}throw e}
  show('credentials',false);show('logout',true);
  if(me.role==='owner'){
   show('owner',true);const v=await api('owner/summary');await refreshActivity();$('metrics').replaceChildren();
   for(const [k,n] of Object.entries(v.stats))metric($('metrics'),k,n);
-  await refreshCustomers(1);await Promise.all([refreshSecurity(),refreshClassrooms(),refreshSupport(1)]).catch(e=>say(e.message));
+  await refreshCustomers(1);await Promise.all([refreshSecurity(),refreshClassrooms(),refreshSupport(1),refreshRenewals(1)]).catch(e=>say(e.message));
   $('audit').replaceChildren();for(const a of v.audit)row($('audit'),new Date(a.created_at*1000).toLocaleString()+' · '+a.action+' · '+a.target);
  }else{
   show('account',true);show('mySupport',true);await refreshMyTickets();$('accountText').textContent=me.account.label+' · '+me.entitlement.plan+' pilot'+(me.entitlement.expires?' · expires '+new Date(me.entitlement.expires*1000).toLocaleString():'');$('features').textContent='Permissions: '+(me.entitlement.features.join(', ')||'free demo only');
   await refreshPremium();
+  if(me.entitlement.features.includes('creator.studio')){const g=auxGeneration;try{const v=await api('studio/config');if(g===auxGeneration&&!$('account').hidden)show('studioLink',v.enabled)}catch{}}
   show('learningLink',me.entitlement.plan==='classroom'||(me.account.kind==='student'&&me.entitlement.plan==='pro'));
   if(me.entitlement.plan==='classroom'){show('teacher',true);const v=await api('classroom/roster');$('capacity').textContent=v.used+' / '+v.capacity+' seats reserved';$('students').replaceChildren();for(const a of v.students)row($('students'),a.label+' · '+(a.redeemed?'redeemed':'pending invite'),[['Remove',async()=>{if(confirm('Remove this seat and its inherited access?')){await api('classroom/remove',{id:a.id});await refresh()}}]])}
  }
