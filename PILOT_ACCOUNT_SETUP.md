@@ -47,3 +47,6 @@ Owner renewal dashboard reports non-free pilot customer grants expiring within 7
 
 ### Subscription command centre V9
 Owner navigation links to subscriptions.html. The server-side owner report lists direct Free/Pro/Creator/Classroom customer records and separate inherited student seats; 7-day expiry is included in 30-day expiry, with exclusive expiry outlook bands. Filters and pagination are server-side. Current-page CSV is sanitized for spreadsheet formula prefixes. Manual same-plan extension uses existing V8 renewal API. No D1 migration, no payment or revenue. Static page contains no account data and requires the owner session to load records. Revocation overwrites the prior plan, so historical plan mix is not available. Desktop/mobile visual QA and authenticated production testing remain required.
+
+### Owner Workspace V10
+The account portal uses the V9 palette, sidebar navigation with allowlisted hash routes, overview KPIs, engagement counts, customer table, classroom seat indicators, ticket status labels and existing security controls. Owner testing and customer management remain available. No database or billing changes. Engagement stages are separate counts rather than a true conversion funnel. CSS responsiveness and static ID/selector checks do not replace authenticated browser QA.
