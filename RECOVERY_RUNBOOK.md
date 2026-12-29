@@ -1,3 +1,6 @@
+# Deferred: do not activate recovery monitoring
+Subscriber-only privacy V12 removes the application-level recovery monitor. The historical runbook remains below for future review when the business scales.
+
 # DSA Visuals recovery runbook
 ## 1. Recovery coverage
 D1 Time Travel is automatic on supported production databases. Cloudflare documents 7-day Workers Free and 30-day Workers Paid retention; verify the actual account plan and database version in Cloudflare. See https://developers.cloudflare.com/d1/reference/time-travel/. A code rollback alone does not undo database writes or migrations.

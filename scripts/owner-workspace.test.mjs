@@ -8,7 +8,7 @@ test('owner workspace markup preserves unique IDs, links and script selectors',(
  assert.equal(new Set(ids).size,ids.length);
  for(const m of js.matchAll(/\$\('([^']+)'\)/g))assert.ok(ids.includes(m[1]),'Missing ID '+m[1]);
  const panels=[...html.matchAll(/data-panel="([^"]+)"/g)].map(x=>x[1]);
- assert.equal(panels.length,9);
+ assert.equal(panels.length,7);
  for(const p of panels){assert.ok(ids.includes(p));assert.ok(js.includes(p));}
  assert.match(html,/href="owner\.css\?v=10"/);assert.match(html,/href="subscriptions\.html"/);
  assert.doesNotThrow(()=>new vm.Script(js));

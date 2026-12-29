@@ -1,9 +1,6 @@
-import {recoveryCheck,recoveryStatus} from './recovery.mjs';
 import {subscriptionReport} from './subscriptions.mjs';
 import {studioRoute} from './studio.mjs';
 import {premiumRoute} from './premium.mjs';
-import {assignmentRoute} from './learning.mjs';
-import {recordAccountActivity,activityReport,productReport} from './activity.mjs';
 const enc=new TextEncoder();
 const now=()=>Math.floor(Date.now()/1000);
 const hex=x=>Array.from(new Uint8Array(x),v=>v.toString(16).padStart(2,'0')).join('');
@@ -83,9 +80,6 @@ async function route(req,e){
   const key=random(),loginHash=await digest(key),a=await first(e,'UPDATE pilot_accounts SET login_hash=?,invite_hash=NULL,invite_expires=NULL WHERE invite_hash=? AND invite_expires>? AND login_hash IS NULL AND disabled=0 RETURNING id',loginHash,await digest(v.code),now());
   if(!a)fail(401,'Invalid or expired invitation.');
   const sessionCookie=await issue(e,a.id,'account',loginHash);
-  // A replacement invitation for a previously redeemed account is a sign-in, not a new registration.
-  const recovery=await first(e,"SELECT id FROM pilot_audit WHERE target=? AND action='account.recover' LIMIT 1",a.id).catch(()=>null);
-  await recordAccountActivity(e,a.id,recovery?'account.login':'account.redeem').catch(()=>{});
   return out({loginKey:key,role:'account'},200,{'Set-Cookie':sessionCookie});
  }
  if(p==='login'&&m==='POST'){
@@ -93,7 +87,6 @@ async function route(req,e){
   const loginHash=await digest(v.code),a=await first(e,'SELECT id FROM pilot_accounts WHERE login_hash=? AND disabled=0',loginHash);
   if(!a)fail(401,'Invalid credentials.');
   const sessionCookie=await issue(e,a.id,'account',loginHash);
-  await recordAccountActivity(e,a.id,'account.login').catch(()=>{});
   return out({role:'account'},200,{'Set-Cookie':sessionCookie});
  }
  const s=await session(req,e);
@@ -103,7 +96,7 @@ async function route(req,e){
 
  if(p.startsWith('studio/'))return studioRoute({req,e,s,p,m,entitlement,input,fail,out,throttle});
  if(p.startsWith('premium/'))return premiumRoute({e,s,p,m,u,entitlement,fail,out});
- if(p.startsWith('learning/'))return assignmentRoute({req,e,s,p,m,u,first,all,run,input,fail,out,now,random,valid});
+ if(p.startsWith('learning/'))fail(410,'Classroom learning records are not collected. Classroom roster access remains available.');
  if(p.startsWith('support/')){
   if(s.role!=='account')fail(403,'Customer account required.');
   if(!await first(e,"SELECT name FROM sqlite_master WHERE type='table' AND name='pilot_support'"))fail(503,'Support database setup pending.');
@@ -120,7 +113,7 @@ async function route(req,e){
  if(p.startsWith('owner/')){
   if(s.role!=='owner')fail(403,'Owner access required.');
 
-  if(p==='owner/product'&&m==='GET')return out(await productReport(e,Number(u.searchParams.get('days'))));
+  if(['owner/product','owner/activity','owner/test-report','owner/recovery','owner/recovery/check'].includes(p))fail(410,'Usage reporting and recovery monitoring are disabled.');
   if(p==='owner/classrooms'&&m==='GET'){
    const classrooms=await all(e,"SELECT a.id,a.label,a.plan_expires,(SELECT COUNT(*) FROM pilot_seats s WHERE s.teacher_id=a.id AND s.active=1) AS used,(SELECT COUNT(*) FROM pilot_seats s JOIN pilot_accounts b ON b.id=s.student_id WHERE s.teacher_id=a.id AND s.active=1 AND b.disabled=0 AND b.login_hash IS NOT NULL) AS redeemed FROM pilot_accounts a WHERE a.kind='customer' AND a.plan='classroom' AND a.disabled=0 AND a.plan_expires>? ORDER BY a.plan_expires,a.id LIMIT 100",now());
    return out({classrooms,capacity:40,limit:100});
@@ -129,7 +122,7 @@ async function route(req,e){
    const id=u.searchParams.get('id');if(!valid(id))fail(400,'Invalid classroom.');
    const teacher=await first(e,"SELECT id,label,plan_expires FROM pilot_accounts WHERE id=? AND kind='customer' AND plan='classroom' AND disabled=0 AND plan_expires>?",id,now());
    if(!teacher)fail(404,'Active classroom not found.');
-   const students=await all(e,"SELECT a.id,a.label,CASE WHEN a.login_hash IS NULL THEN 0 ELSE 1 END AS redeemed,a.disabled,(SELECT MAX(ts) FROM pilot_activity WHERE account_id=a.id) AS last_seen FROM pilot_seats s JOIN pilot_accounts a ON a.id=s.student_id WHERE s.teacher_id=? AND s.active=1 ORDER BY s.created_at,a.id",id);
+   const students=await all(e,"SELECT a.id,a.label,CASE WHEN a.login_hash IS NULL THEN 0 ELSE 1 END AS redeemed,a.disabled,NULL AS last_seen FROM pilot_seats s JOIN pilot_accounts a ON a.id=s.student_id WHERE s.teacher_id=? AND s.active=1 ORDER BY s.created_at,a.id",id);
    return out({teacher,students,capacity:40});
   }
   if(p.startsWith('owner/support')){
@@ -149,8 +142,6 @@ async function route(req,e){
     return out({ok:true});
    }
   }
-  if(p==='owner/recovery'&&m==='GET')return out(await recoveryStatus(e));
-  if(p==='owner/recovery/check'&&m==='POST'){await throttle(req,e,'recovery-check');return out(await recoveryCheck(e));}
   if(p==='owner/security'&&m==='GET'){
    const t=now(),v=await first(e,"SELECT SUM(CASE WHEN role='owner' AND expires_at>? THEN 1 ELSE 0 END) AS owner_sessions,SUM(CASE WHEN role='account' AND expires_at>? THEN 1 ELSE 0 END) AS account_sessions,SUM(CASE WHEN expires_at<=? THEN 1 ELSE 0 END) AS expired_sessions FROM pilot_sessions",t,t,t);
    return out({owner_sessions:Number(v.owner_sessions||0),account_sessions:Number(v.account_sessions||0),expired_sessions:Number(v.expired_sessions||0),owner_session_expires:s.expires_at,mfa:false});
@@ -164,24 +155,7 @@ async function route(req,e){
    return out({sessions:r[0].meta.changes,rateBuckets:r[1].meta.changes});
   }
   if(p==='owner/test'&&m==='GET')return out({allowed:true,mode:'owner-test',expires:s.expires_at});
-  if(p==='owner/test'&&m==='POST'){
-   const v=await input(req);
-   if(!valid(v.id)||!['sort.start','sort.complete','math.start','math.complete'].includes(v.event))fail(400,'Invalid owner test event.');
-   const action='owner.test.'+v.event;
-   if(v.event.endsWith('.complete')){
-    const started=await first(e,"SELECT id FROM pilot_audit WHERE actor='owner' AND action=? AND target=?",action.replace('.complete','.start'),v.id);
-    if(!started)fail(409,'Test start not found.');
-   }
-   await run(e,"INSERT INTO pilot_audit(actor,action,target,created_at) SELECT 'owner',?,?,? WHERE NOT EXISTS(SELECT 1 FROM pilot_audit WHERE actor='owner' AND action=? AND target=?)",action,v.id,now(),action,v.id);
-   return out({accepted:true,mode:'owner-test'});
-  }
-  if(p==='owner/test-report'&&m==='GET'){
-   const days=[1,7,30].includes(Number(u.searchParams.get('days')))?Number(u.searchParams.get('days')):7;
-   const end=now(),start=Math.floor((end+19800)/86400)*86400-19800-(days-1)*86400;
-   const counts=await all(e,"SELECT action,COUNT(*) AS n FROM pilot_audit WHERE actor='owner' AND action IN ('owner.test.sort.start','owner.test.sort.complete','owner.test.math.start','owner.test.math.complete') AND created_at>=? AND created_at<=? GROUP BY action",start,end);
-   const totals=Object.fromEntries(['sort.start','sort.complete','math.start','math.complete'].map(k=>[k,Number(counts.find(r=>r.action==='owner.test.'+k)?.n||0)]));
-   return out({totals,days,mode:'owner-test',timezone:'Asia/Kolkata'});
-  }
+  if(p==='owner/test'&&m==='POST')fail(410,'Run recording is disabled; use GET for owner session validation.');
   if(p==='owner/customers'&&m==='GET'){
    const search=(u.searchParams.get('q')||'').trim().slice(0,80),kind=u.searchParams.get('kind')||'all',plan=u.searchParams.get('plan')||'all',state=u.searchParams.get('state')||'all';
    if(!['all','customer','student'].includes(kind)||!['all','free','pro','creator','classroom'].includes(plan)||!['all','invited','active','expired','disabled'].includes(state))fail(400,'Invalid filters.');
@@ -196,15 +170,15 @@ async function route(req,e){
    if(state==='expired')conditions.push("disabled=0 AND login_hash IS NOT NULL AND plan<>'free' AND plan_expires<=?"),args.push(t);
    const where=conditions.length?' WHERE '+conditions.join(' AND '):'';
    const count=await first(e,'SELECT COUNT(*) AS n FROM pilot_accounts'+where,...args);
-   const accounts=await all(e,"SELECT id,label,kind,plan,plan_expires,disabled,created_at,CASE WHEN login_hash IS NULL THEN 0 ELSE 1 END AS redeemed,(SELECT MAX(ts) FROM pilot_activity WHERE account_id=pilot_accounts.id) AS last_login FROM pilot_accounts"+where+' ORDER BY created_at DESC,id LIMIT ? OFFSET ?',...args,limit,(page-1)*limit);
+   const accounts=await all(e,"SELECT id,label,kind,plan,plan_expires,disabled,created_at,CASE WHEN login_hash IS NULL THEN 0 ELSE 1 END AS redeemed,NULL AS last_login FROM pilot_accounts"+where+' ORDER BY created_at DESC,id LIMIT ? OFFSET ?',...args,limit,(page-1)*limit);
    return out({accounts,total:Number(count.n),page,limit,definition:'Stored pilot plans; student inherited access is separate.'});
   }
   if(p==='owner/customer-activity'&&m==='GET'){
    const id=u.searchParams.get('id');if(!valid(id))fail(400,'Invalid account.');
    const a=await first(e,'SELECT id,label,kind,plan,plan_expires,disabled,created_at FROM pilot_accounts WHERE id=?',id);if(!a)fail(404,'Account not found.');
-   const events=await all(e,'SELECT ts,event FROM pilot_activity WHERE account_id=? ORDER BY ts DESC,id LIMIT 100',id);
+   const events=[];
    const audit=await all(e,"SELECT action,created_at FROM pilot_audit WHERE target=? AND action NOT LIKE 'owner.test.%' ORDER BY id DESC LIMIT 100",id);
-   return out({account:a,events,audit,definition:'Account sign-in/redemption and administrative actions only; anonymous demo activity is not linked to identities.'});
+   return out({account:a,events,audit,definition:'Administrative account changes only; sign-in and arena histories are not collected or displayed.'});
   }
   if(p==='owner/invite'&&m==='POST'){const v=await input(req);return out(await invite(e,v.label,'owner'),201);}
   if(p==='owner/subscriptions'&&m==='GET')return out(await subscriptionReport({e,u,first,all,now,fail}));
@@ -261,7 +235,7 @@ async function route(req,e){
    if(r[0].meta.changes!==1)fail(404,'Active account not found.');return out({ok:true});
   }
   if(p==='owner/database-check'&&m==='POST'){
-   const required=['pilot_accounts','pilot_sessions','pilot_seats','pilot_audit','pilot_rate','pilot_activity'];
+   const required=['pilot_accounts','pilot_sessions','pilot_seats','pilot_audit','pilot_rate'];
    const tables=await all(e,"SELECT name FROM sqlite_master WHERE type='table'");
    const triggers=await all(e,"SELECT name FROM sqlite_master WHERE type='trigger'");
    const missing=required.filter(n=>!tables.some(t=>t.name===n));
@@ -270,16 +244,15 @@ async function route(req,e){
    const key='health:'+random();
    const result=await e.DB.batch([q(e,'INSERT INTO pilot_rate(bucket,count,expires_at) VALUES(?,1,?)',key,now()+60),q(e,'SELECT count FROM pilot_rate WHERE bucket=?',key),q(e,'DELETE FROM pilot_rate WHERE bucket=?',key)]);
    const ok=result[0].meta.changes===1&&Number(result[1].results?.[0]?.count)===1&&result[2].meta.changes===1;
-   const optionalTables=['pilot_feature_activity','pilot_support'];
+   const optionalTables=['pilot_support'];
    const missingOptional=optionalTables.filter(n=>!tables.some(t=>t.name===n));
-   const missingLearning=['pilot_assignments','pilot_assignment_progress'].filter(n=>!tables.some(t=>t.name===n));
-   return out({ok,requiredTables:required.length,seatTriggers:2,readWrite:ok,productSupportReady:missingOptional.length===0,missingOptional,learningReady:missingLearning.length===0,missingLearning,checkedAt:now()},ok?200:503);
+   const missingLearning=[]; // Classroom learning is deferred; no learning tables required.
+   return out({ok,requiredTables:required.length,seatTriggers:2,readWrite:ok,productSupportReady:missingOptional.length===0,missingOptional,learningReady:false,missingLearning,checkedAt:now()},ok?200:503);
   }
-  if(p==='owner/activity'&&m==='GET')return out(await activityReport(e,Number(u.searchParams.get('days')),u.searchParams.get('previous')==='1'?1:0));
   if(p==='owner/summary'&&m==='GET'){
    const stats=await first(e,"SELECT COUNT(*) AS accounts, SUM(CASE WHEN disabled=0 AND login_hash IS NOT NULL THEN 1 ELSE 0 END) AS redeemed, SUM(CASE WHEN disabled=0 AND plan<>'free' AND plan_expires>? THEN 1 ELSE 0 END) AS active_grants, SUM(CASE WHEN disabled=0 AND plan='classroom' AND plan_expires>? THEN 1 ELSE 0 END) AS classrooms FROM pilot_accounts",now(),now());
    const seats=await first(e,"SELECT COUNT(*) AS seats FROM pilot_seats s JOIN pilot_accounts a ON a.id=s.teacher_id WHERE s.active=1 AND a.disabled=0 AND a.plan='classroom' AND a.plan_expires>?",now());
-   return out({stats:{...stats,...seats},accounts:await all(e,'SELECT id,label,kind,plan,plan_expires,disabled,created_at,CASE WHEN login_hash IS NULL THEN 0 ELSE 1 END AS redeemed,(SELECT MAX(ts) FROM pilot_activity WHERE account_id=pilot_accounts.id) AS last_login FROM pilot_accounts ORDER BY created_at DESC,id LIMIT 100'),audit:await all(e,"SELECT actor,action,target,created_at FROM pilot_audit WHERE action NOT LIKE 'owner.test.%' ORDER BY id DESC LIMIT 30"),mode:'pilot',billing:'not connected',premiumStorageReady:e.PREMIUM_MODE==='pilot'&&!!e.PREMIUM_ASSETS});
+   return out({stats:{...stats,...seats},accounts:await all(e,'SELECT id,label,kind,plan,plan_expires,disabled,created_at,CASE WHEN login_hash IS NULL THEN 0 ELSE 1 END AS redeemed,NULL AS last_login FROM pilot_accounts ORDER BY created_at DESC,id LIMIT 100'),audit:await all(e,"SELECT actor,action,target,created_at FROM pilot_audit WHERE action NOT LIKE 'owner.test.%' ORDER BY id DESC LIMIT 30"),mode:'pilot',billing:'not connected',premiumStorageReady:e.PREMIUM_MODE==='pilot'&&!!e.PREMIUM_ASSETS});
   }
  }
  if(p.startsWith('classroom/')){
