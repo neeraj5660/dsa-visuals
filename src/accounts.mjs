@@ -1,3 +1,4 @@
+import {fullArenaResponse} from './full-arena.mjs';
 import {subscriptionReport} from './subscriptions.mjs';
 import {studioRoute} from './studio.mjs';
 import {premiumRoute} from './premium.mjs';
@@ -154,6 +155,7 @@ async function route(req,e){
    const t=now(),r=await e.DB.batch([q(e,'DELETE FROM pilot_sessions WHERE expires_at<=?',t),q(e,'DELETE FROM pilot_rate WHERE expires_at<=?',t),q(e,"INSERT INTO pilot_audit(actor,action,target,created_at) VALUES('owner','maintenance.cleanup','expired-sessions-and-rate-buckets',?)",t)]);
    return out({sessions:r[0].meta.changes,rateBuckets:r[1].meta.changes});
   }
+  if((p==='owner/full-arena'||p==='owner/full-arena.js')&&m==='GET')return fullArenaResponse(p);
   if(p==='owner/test'&&m==='GET')return out({allowed:true,mode:'owner-test',expires:s.expires_at});
   if(p==='owner/test'&&m==='POST')fail(410,'Run recording is disabled; use GET for owner session validation.');
   if(p==='owner/customers'&&m==='GET'){
