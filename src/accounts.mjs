@@ -1,3 +1,5 @@
+import {subscriptionReport} from './subscriptions.mjs';
+import {studioRoute} from './studio.mjs';
 import {premiumRoute} from './premium.mjs';
 import {assignmentRoute} from './learning.mjs';
 import {recordAccountActivity,activityReport,productReport} from './activity.mjs';
@@ -98,6 +100,7 @@ async function route(req,e){
  if(p==='me'&&m==='GET')return out(s.role==='owner'?{role:'owner',mode:'pilot'}:{role:'account',account:{id:s.account.id,label:s.account.label,kind:s.account.kind},entitlement:await entitlement(e,s.account)});
  if(p==='feature'&&m==='GET'){if(s.role!=='account'||!(await entitlement(e,s.account)).features.includes(u.searchParams.get('name')))fail(403,'Feature not included in active pilot access.');return out({allowed:true,mode:'pilot'});}
 
+ if(p.startsWith('studio/'))return studioRoute({req,e,s,p,m,entitlement,input,fail,out,throttle});
  if(p.startsWith('premium/'))return premiumRoute({e,s,p,m,u,entitlement,fail,out});
  if(p.startsWith('learning/'))return assignmentRoute({req,e,s,p,m,u,first,all,run,input,fail,out,now,random,valid});
  if(p.startsWith('support/')){
@@ -201,6 +204,32 @@ async function route(req,e){
    return out({account:a,events,audit,definition:'Account sign-in/redemption and administrative actions only; anonymous demo activity is not linked to identities.'});
   }
   if(p==='owner/invite'&&m==='POST'){const v=await input(req);return out(await invite(e,v.label,'owner'),201);}
+  if(p==='owner/subscriptions'&&m==='GET')return out(await subscriptionReport({e,u,first,all,now,fail}));
+  if(p==='owner/renewals'&&m==='GET'){
+   const t=now(),base=" FROM pilot_accounts WHERE kind='customer' AND disabled=0 AND plan IN ('pro','creator','classroom')";
+   const totals=await first(e,"SELECT COUNT(*) AS total,COALESCE(SUM(CASE WHEN plan_expires>? THEN 1 ELSE 0 END),0) AS active,COALESCE(SUM(CASE WHEN plan_expires>? AND plan_expires<=? THEN 1 ELSE 0 END),0) AS due7,COALESCE(SUM(CASE WHEN plan_expires>? AND plan_expires<=? THEN 1 ELSE 0 END),0) AS due30,COALESCE(SUM(CASE WHEN plan_expires<=? THEN 1 ELSE 0 END),0) AS expired"+base,t,t,t+7*86400,t,t+30*86400,t);
+   const filter=u.searchParams.get('filter')||'due30';
+   if(!['due7','due30','expired','all'].includes(filter))fail(400,'Invalid renewal filter.');
+   const page=Math.min(10000,Math.max(1,parseInt(u.searchParams.get('page')||'1',10)||1)),where=filter==='expired'?' AND plan_expires<=?':filter==='all'?'':' AND plan_expires>? AND plan_expires<=?',args=filter==='expired'?[t]:filter==='all'?[]:[t,t+(filter==='due7'?7:30)*86400];
+   const count=await first(e,'SELECT COUNT(*) AS n'+base+where,...args);
+   const accounts=await all(e,'SELECT id,label,plan,plan_expires,CASE WHEN login_hash IS NULL THEN 0 ELSE 1 END AS redeemed'+base+where+' ORDER BY plan_expires,id LIMIT 25 OFFSET ?',...args,(page-1)*25);
+   return out({totals,accounts,total:Number(count.n),page,limit:25,asOf:t,definition:'Manual pilot grants only. Includes pending invitations; not paid subscriptions or revenue. Due within 7 days is included in due within 30 days.'});
+  }
+  if(p==='owner/renew'&&m==='POST'){
+   const v=await input(req),t=now();
+   if(!valid(v.id)||!['pro','creator','classroom'].includes(v.plan)||!Number.isSafeInteger(v.expectedExpiry)||v.expectedExpiry<0||!Number.isInteger(v.days)||v.days<1||v.days>90||v.confirm!==true)fail(400,'Confirm a valid same-plan renewal of 1–90 days.');
+   const expiry=Math.max(t,v.expectedExpiry)+v.days*86400;
+   if(expiry>t+365*86400)fail(400,'Renewal cannot extend access beyond 365 days from now.');
+   const where=" WHERE id=? AND kind='customer' AND disabled=0 AND plan=? AND plan_expires=?";
+   // The audit insert and compare-and-set update share a single transactional D1 batch.
+   // A stale or repeated request cannot extend the same expiry twice.
+   const r=await e.DB.batch([
+    q(e,"INSERT INTO pilot_audit(actor,action,target,created_at) SELECT 'owner',?,id,? FROM pilot_accounts"+where,'pilot.renew.'+v.plan,t,v.id,v.plan,v.expectedExpiry),
+    q(e,'UPDATE pilot_accounts SET plan_expires=?'+where,expiry,v.id,v.plan,v.expectedExpiry)
+   ]);
+   if(r[1].meta.changes!==1)fail(409,'Account or expiry changed. Refresh the renewal list before trying again.');
+   return out({ok:true,plan:v.plan,previousExpiry:v.expectedExpiry,expires:expiry,mode:'pilot',billing:'not connected'});
+  }
   if(p==='owner/grant'&&m==='POST'){
    const v=await input(req);if(!valid(v.id)||!Object.hasOwn(plans,v.plan)||!Number.isInteger(v.days)||v.days<1||v.days>90)fail(400,'Invalid pilot grant (1–90 days).');
    const expiry=v.plan==='free'?0:now()+v.days*86400;

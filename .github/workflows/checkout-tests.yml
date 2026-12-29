@@ -1,7 +1,7 @@
 name: Validate checkout and accounts
 on:
   pull_request:
-    branches: [main, feature/product-insights-v3]
+    branches: [main, feature/product-insights-v3, feature/premium-access-gateway]
   push:
     branches: [main, feature/razorpay-test-subscriptions, feature/nonpayment-pilot-accounts]
 permissions:
