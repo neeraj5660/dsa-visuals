@@ -59,3 +59,6 @@ This is a new reconstruction, not the unavailable original V26 artifact. Open Ow
 
 ### Full arena sign-in launcher
 Use /api/accounts/arena as the entry URL. It loads a non-sensitive sign-in shell and verifies the existing owner session with a same-origin fetch. If needed, sign in directly on that page with the existing owner key, then launch from the same site. Strict session cookies remain unchanged; opening the protected API route directly from another site may omit them. The HTML and JS of the actual arena remain owner-authorized. No new migration or tracking.
+
+### Classic full owner arena restoration
+Reuses the actual earlier public-demo CSS and layout from the compressed repository assets, not the unavailable original V26 file. Fourteen sorting methods use incremental generators, same seeded input, visible bars from initial render, comparison/write/event counters, per-lane active animation time and completion knowledge panel. Up to 100,000 integer values; large arrays are sampled visually, and quadratic algorithms may take a very long time. Retains original 30-wall Math preview (not the complete V26 math library). No tracking, persistence, new migration or billing. The legacy public-demo embedded visitor counter is stripped before script execution; four sorting choices and the two-run limit are otherwise unchanged. Browser QA remains required.

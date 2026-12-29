@@ -146,7 +146,15 @@
       const encoded = window.__ARENA_PAYLOAD__;
       const bytes = Uint8Array.from(atob(encoded), character => character.charCodeAt(0));
       const decompression = new DecompressionStream("gzip");
-      const html = await new Response(new Blob([bytes]).stream().pipeThrough(decompression)).text();
+      const decoded = await new Response(new Blob([bytes]).stream().pipeThrough(decompression)).text();
+      // Legacy embedded demo included a third-party visitor counter. Strip it before executing any embedded script.
+      const html = decoded.replace(/const ANALYTICS = \\{[\\s\\S]*?\\nfunction setTab\\(which\\)\\{/, "function setTab(which){")
+        .replace("initVisitorCounter();", "")
+        .replace("Estimated demo visitors","Demo access")
+        .replace("Tracker activates on the public site.","No visitor tracking.")
+        .replace('<span id="visitorCount">—</span>','<span id="visitorCount">Free demo</span>')
+        .replace("Public demo · no account required · visitor count is approximate and counts one browser at most once every 24 hours.","Public demo · no account required · no visitor tracking.");
+      if (html.includes("initVisitorCounter") || html.includes("countapi.mileshilliard.com")) throw Error("Legacy tracker must be disabled");
       document.open();
       document.write(html);
       document.close();

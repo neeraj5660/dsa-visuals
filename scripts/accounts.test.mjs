@@ -262,3 +262,12 @@ test('public arena launcher contains no protected algorithms and retains owner-o
  assert.equal((await accountFetch(new Request(origin+'/api/accounts/owner/full-arena',{headers:{cookie:o.cookie}}),e)).status,200);
  assert.equal((await accountFetch(new Request(origin+'/api/accounts/owner/full-arena'),e)).status,401);
 });
+
+test('classic arena restores original visual controls, has no tracker and emits explicit sorting events',async()=>{
+ const e=env(),o=await call(e,'owner/login',{code:e.PILOT_OWNER_KEY});
+ const get=async path=>(await accountFetch(new Request(origin+'/api/accounts/owner/'+path,{headers:{cookie:o.cookie}}),e)).text();
+ const h=await get('full-arena'),j=await get('full-arena.js');
+ for(const id of ['algorithmChoices','sortLanes','barCount','sortSpeed','sortResultList','mathPanel'])assert.ok(h.includes('id="'+id+'"'),id);
+ assert.match(h,/<option>100000<\/option>/);assert.ok(!h.includes('visitorCount'));assert.ok(!j.includes('initVisitorCounter'));assert.ok(!j.includes('countapi.'));
+ assert.doesNotThrow(()=>new vm.Script(j));const a=[2,1];const events=[...sortingSteps('bubble',a)];assert.deepEqual(a,[1,2]);assert.equal(events.filter(x=>x.t==='compare').length,1);assert.equal(events.filter(x=>x.t==='swap').length,1);
+});
