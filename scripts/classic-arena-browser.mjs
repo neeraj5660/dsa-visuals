@@ -26,7 +26,7 @@ try{
   await page.locator('#pauseSort').click();await page.waitForFunction(()=>document.querySelector('#pauseSort').textContent==='Resume');
   await page.locator('#startSort').click();
   await page.locator('#barCount').selectOption('30');
-  await page.locator('#sortSpeed').fill('5');
+  await page.locator('#sortSpeed').evaluate(el=>{el.value='5';el.dispatchEvent(new Event('input',{bubbles:true}))});
   await page.locator('#startSort').click();await page.waitForFunction(()=>document.querySelector('#sortResult').classList.contains('show'),{},{timeout:30000});
   assert.equal(await page.locator('#sortResultList .result-row').count(),3);
   assert.ok((await page.locator('#sortStatus').innerText()).includes('Complete'));
